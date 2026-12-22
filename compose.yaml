@@ -27,6 +27,9 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__SahodDb: "Server=mysql;Port=3306;Database=${MYSQL_DATABASE:-sahod};User=${MYSQL_USER:-sahod};Password=${MYSQL_PASSWORD}"
       Database__MigrateOnStartup: "true"
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?set it in .env}
+      SeedAdmin__Email: ${SEED_ADMIN_EMAIL:-}
+      SeedAdmin__Password: ${SEED_ADMIN_PASSWORD:-}
     ports:
       - "${API_PORT:-8080}:8080"
 

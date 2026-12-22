@@ -1,6 +1,13 @@
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Sahod.Api.Data;
+using Sahod.Api.Features.Auth;
+using Sahod.Api.Features.Employees;
+using Sahod.Api.Features.Holidays;
+using Sahod.Api.Features.Timesheets;
+using Sahod.Api.Features.Users;
 using Sahod.Api.Infrastructure;
+using Sahod.Api.Infrastructure.Auth;
 using Scalar.AspNetCore;
 using Serilog;
 
@@ -18,17 +25,27 @@ var connectionString = builder.Configuration.GetConnectionString("SahodDb")
 builder.Services.AddDbContext<SahodDbContext>(options => options.UseMySQL(connectionString));
 builder.Services.AddHostedService<DatabaseInitializer>();
 
+// One clock for the whole app, so tests can control time.
+builder.Services.AddSingleton(TimeProvider.System);
+
 // Every error response uses the RFC 9457 ProblemDetails format.
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<PayrollRuleExceptionHandler>();
-builder.Services.AddOpenApi();
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
+builder.Services.AddValidation();
+builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
 builder.Services.AddSahodHealthChecks();
+builder.Services.AddSahodAuth();
 
 var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseSerilogRequestLogging();
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
 
 if (app.Environment.IsDevelopment())
 {
@@ -37,6 +54,11 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapSahodHealthChecks();
+app.MapAuthEndpoints();
+app.MapUserEndpoints();
+app.MapEmployeeEndpoints();
+app.MapHolidayEndpoints();
+app.MapTimesheetEndpoints();
 
 app.Run();
 

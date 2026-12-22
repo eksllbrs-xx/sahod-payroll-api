@@ -5,6 +5,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -14,9 +15,11 @@
     <PackageReference Include="MySql.EntityFrameworkCore" Version="10.0.12" />
     <PackageReference Include="Scalar.AspNetCore" Version="3.6.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.1" />
-    <!-- Security pin for a transitive package flagged by NuGet audit (NU1903): System.Text.Json 11.0.0, via
-         Serilog's Microsoft.Extensions.DependencyModel. Remove once Serilog ships with a fixed version. -->
+    <!-- Security pins for transitive packages flagged by NuGet audit (NU1903): System.Text.Json 11.0.0 (via Serilog's
+         Microsoft.Extensions.DependencyModel) and Microsoft.Bcl.Cryptography 10.0.2 (via Microsoft.IdentityModel.Tokens).
+         Remove once those packages ship fixed versions. -->
     <PackageReference Include="System.Text.Json" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
 </Project>
