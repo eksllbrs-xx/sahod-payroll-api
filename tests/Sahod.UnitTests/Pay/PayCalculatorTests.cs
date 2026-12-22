@@ -1,0 +1,225 @@
+using Sahod.Domain;
+using Sahod.Domain.Calendar;
+using Sahod.Domain.Pay;
+using Sahod.Domain.Rates;
+
+namespace Sahod.UnitTests.Pay;
+
+/// <summary>
+/// Hand-computed payslips. A salary of 26,100 gives round rates: daily 26,100 × 12 ÷ 261 = 1,200, hourly 150.
+/// June 2026: the 1st is a Monday, Saturdays are the 6th and 13th, Sundays the 7th and 14th, and the 12th
+/// (Independence Day, a Friday) is a regular holiday.
+/// </summary>
+public class PayCalculatorTests
+{
+    private const decimal Salary = 26_100m;
+    private static readonly PayPeriod FirstHalfOfJune = PayPeriod.StartingOn(new DateOnly(2026, 6, 1));
+    private static readonly PayPeriod SecondHalfOfJune = PayPeriod.StartingOn(new DateOnly(2026, 6, 16));
+
+    private static DateOnly June(int day) => new(2026, 6, day);
+
+    private static WorkCalendar CalendarWith(params (int Day, HolidayKind Kind)[] holidays) =>
+        new(WorkCalendar.Weekend, holidays.ToDictionary(h => June(h.Day), h => h.Kind));
+
+    private static ComputedPayslip Compute(
+        IReadOnlyList<WorkDay>? days = null,
+        WorkCalendar? calendar = null,
+        PayPeriod? period = null,
+        decimal salary = Salary,
+        decimal? contributionBase = null) =>
+        PayCalculator.Compute(new PayInput(
+            period ?? FirstHalfOfJune,
+            salary,
+            contributionBase ?? salary,
+            calendar ?? CalendarWith(),
+            days ?? [],
+            PublishedRates.Current));
+
+    [Fact]
+    public void Daily_and_hourly_rates_use_the_261_day_factor()
+    {
+        Assert.Equal(1_200m, PayCalculator.DailyRate(Salary));
+        Assert.Equal(150m, PayCalculator.HourlyRate(Salary));
+    }
+
+    [Fact]
+    public void A_plain_period_pays_half_the_salary_less_contributions_and_tax()
+    {
+        var payslip = Compute();
+
+        Assert.Equal(13_050m, payslip.Line("BASIC")!.Amount);
+        Assert.Equal(650m, payslip.Line("SSS_EE")!.Amount);       // half of 5% × 26,000
+        Assert.Equal(326.25m, payslip.Line("PHIC_EE")!.Amount);   // half of 652.50
+        Assert.Equal(100m, payslip.Line("HDMF_EE")!.Amount);      // half of 200
+        // Taxable 13,050 − 1,076.25 = 11,973.75; tax 15% × (11,973.75 − 10,417) = 233.5125.
+        Assert.Equal(11_973.75m, payslip.TaxablePay);
+        Assert.Equal(233.51m, payslip.Line("TAX")!.Amount);
+        Assert.Equal(11_740.24m, payslip.Net);
+    }
+
+    [Fact]
+    public void Employer_contributions_are_listed_but_not_deducted()
+    {
+        var payslip = Compute();
+
+        Assert.Equal(1_300m, payslip.Line("SSS_ER")!.Amount);
+        Assert.Equal(15m, payslip.Line("SSS_EC")!.Amount);        // half of 30
+        Assert.Equal(326.25m, payslip.Line("PHIC_ER")!.Amount);
+        Assert.Equal(100m, payslip.Line("HDMF_ER")!.Amount);
+        Assert.Equal(1_741.25m, payslip.EmployerContributions);
+        Assert.Equal(payslip.Gross - payslip.Deductions, payslip.Net);
+    }
+
+    [Fact]
+    public void Overtime_and_night_hours_on_an_ordinary_day()
+    {
+        var payslip = Compute([new WorkDay(June(2), RegularHours: 8, OvertimeHours: 2, NightHours: 3)]);
+
+        Assert.Equal(375m, payslip.Line("OT_ORDINARY")!.Amount);    // 2 × 150 × 125%
+        Assert.Equal(45m, payslip.Line("NIGHT_ORDINARY")!.Amount);  // 3 × 150 × 10%
+        Assert.Null(payslip.Line("PREMIUM_ORDINARY"));              // the salary pays the first 8 hours
+        Assert.Equal(13_470m, payslip.Gross);
+    }
+
+    [Theory]
+    [InlineData(6, null, "WORK_REST", 1_560, "OT_REST", 253.50)]                                     // 130%, 169%
+    [InlineData(3, HolidayKind.SpecialNonWorking, "PREMIUM_SPECIAL", 360, "OT_SPECIAL", 253.50)]     // +30%, 169%
+    [InlineData(14, HolidayKind.SpecialNonWorking, "WORK_SPECIAL_REST", 1_800, "OT_SPECIAL_REST", 292.50)] // 150%, 195%
+    [InlineData(12, HolidayKind.Regular, "PREMIUM_HOLIDAY", 1_200, "OT_HOLIDAY", 390)]               // +100%, 260%
+    [InlineData(13, HolidayKind.Regular, "WORK_HOLIDAY_REST", 3_120, "OT_HOLIDAY_REST", 507)]        // 260%, 338%
+    public void Eight_hours_and_one_hour_overtime_on_each_kind_of_day(
+        int day, HolidayKind? holiday, string workCode, decimal workAmount, string overtimeCode, decimal overtimeAmount)
+    {
+        var calendar = holiday is { } kind ? CalendarWith((day, kind)) : CalendarWith();
+
+        var payslip = Compute([new WorkDay(June(day), RegularHours: 8, OvertimeHours: 1)], calendar);
+
+        Assert.Equal(workAmount, payslip.Line(workCode)!.Amount);
+        Assert.Equal(overtimeAmount, payslip.Line(overtimeCode)!.Amount);
+        Assert.Equal(13_050m + workAmount + overtimeAmount, payslip.Gross);
+    }
+
+    [Fact]
+    public void Night_differential_on_a_regular_holiday_is_10_percent_of_the_holiday_rate()
+    {
+        var payslip = Compute([new WorkDay(June(12), RegularHours: 8, NightHours: 2)], CalendarWith((12, HolidayKind.Regular)));
+
+        Assert.Equal(60m, payslip.Line("NIGHT_HOLIDAY")!.Amount); // 2 × 150 × 200% × 10%
+    }
+
+    [Fact]
+    public void A_regular_holiday_not_worked_is_still_paid_by_the_salary()
+    {
+        var payslip = Compute(calendar: CalendarWith((12, HolidayKind.Regular)));
+
+        Assert.Equal(13_050m, payslip.Gross);
+    }
+
+    [Fact]
+    public void Hours_of_the_same_kind_are_added_into_one_line()
+    {
+        var payslip = Compute([new WorkDay(June(6), 8, 1), new WorkDay(June(7), 4, 0)]);
+
+        var line = payslip.Line("WORK_REST")!;
+        Assert.Equal(12m, line.Quantity);
+        Assert.Equal(195m, line.Rate);       // 150 × 130%
+        Assert.Equal(2_340m, line.Amount);
+        Assert.Equal("Work on a rest day (130%)", line.Description);
+    }
+
+    [Fact]
+    public void An_absence_deducts_one_daily_rate()
+    {
+        var payslip = Compute([new WorkDay(June(2), 0, Absent: true), new WorkDay(June(3), 0, Absent: true)]);
+
+        var line = payslip.Line("ABSENCE")!;
+        Assert.Equal(-2_400m, line.Amount);
+        Assert.Equal(2m, line.Quantity);
+        Assert.Equal(10_650m, payslip.Gross);
+    }
+
+    [Fact]
+    public void Each_line_is_rounded_once_from_unrounded_rates()
+    {
+        // 25,000 × 12 ÷ 261 ÷ 8 = 143.678160… per hour; 1 hour at 125% = 179.597701… → 179.60.
+        var payslip = Compute([new WorkDay(June(2), 8, OvertimeHours: 1)], salary: 25_000m);
+
+        var line = payslip.Line("OT_ORDINARY")!;
+        Assert.Equal(179.60m, line.Amount);
+        Assert.Equal(25_000m * 12 / 261 / 8 * 1.25m, line.Rate);
+        Assert.Equal(payslip.Lines.Where(l => l.Kind == LineKind.Earning).Sum(l => l.Amount), payslip.Gross);
+    }
+
+    [Fact]
+    public void Contributions_of_a_month_add_up_across_its_two_runs()
+    {
+        // PhilHealth on 25,555: 1,277.75 a month, employee share 638.87.
+        var first = Compute(salary: 25_555m);
+        var second = Compute(salary: 25_555m, period: SecondHalfOfJune);
+
+        Assert.Equal(319.43m, first.Line("PHIC_EE")!.Amount);
+        Assert.Equal(319.44m, second.Line("PHIC_EE")!.Amount);
+    }
+
+    [Fact]
+    public void Contributions_use_the_contribution_base_not_the_current_salary()
+    {
+        // A raise to 30,000 from the 16th: contributions stay on the salary of the month's first day.
+        var payslip = Compute(period: SecondHalfOfJune, salary: 30_000m, contributionBase: Salary);
+
+        Assert.Equal(15_000m, payslip.Line("BASIC")!.Amount);
+        Assert.Equal(650m, payslip.Line("SSS_EE")!.Amount);
+    }
+
+    [Fact]
+    public void Low_pay_has_no_withholding_tax_line()
+    {
+        var payslip = Compute(salary: 20_000m);
+
+        Assert.Null(payslip.Line("TAX"));
+    }
+
+    [Fact]
+    public void Deductions_above_gross_pay_are_refused()
+    {
+        // Ten absences (every working day but the holiday) leave 13,050 − 12,000 = 1,050, less than the contributions.
+        var absences = FirstHalfOfJune.Dates()
+            .Where(d => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday) && d != June(12))
+            .Select(d => new WorkDay(d, 0, Absent: true))
+            .ToList();
+
+        var error = Assert.Throws<PayrollRuleException>(() => Compute(absences, CalendarWith((12, HolidayKind.Regular))));
+        Assert.Contains("more than gross pay", error.Message, StringComparison.Ordinal);
+    }
+
+    public static TheoryData<WorkDay, string> InvalidDays => new()
+    {
+        { new WorkDay(June(16), 8), "outside the pay period" },
+        { new WorkDay(June(2), 9), "record hours beyond 8 as overtime" },
+        { new WorkDay(June(2), 8, OvertimeHours: -1), "can't be negative" },
+        { new WorkDay(June(2), 8, OvertimeHours: 17), "more than 24" },
+        { new WorkDay(June(2), 4, NightHours: 5), "night hours" },
+        { new WorkDay(June(6), 0, Absent: true), "an absence is a working day" },
+        { new WorkDay(June(2), 4, Absent: true), "an absence is a working day" },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidDays))]
+    public void Refuses_impossible_timesheet_entries(WorkDay day, string expectedMessage)
+    {
+        var error = Assert.Throws<PayrollRuleException>(() => Compute([day]));
+        Assert.Contains(expectedMessage, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Refuses_two_entries_for_one_date() =>
+        Assert.Throws<PayrollRuleException>(() => Compute([new WorkDay(June(2), 8), new WorkDay(June(2), 4)]));
+
+    [Fact]
+    public void The_same_inputs_always_give_the_same_payslip()
+    {
+        WorkDay[] days = [new(June(2), 8, 2, 3), new(June(6), 8, 1)];
+
+        Assert.Equal(Compute(days).Lines, Compute(days).Lines);
+    }
+}
