@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The pay rules: no database, no web, no packages (ADR-001). -->
+
+</Project>

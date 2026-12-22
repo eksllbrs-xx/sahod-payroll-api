@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Sahod.Api/Sahod.Api.csproj" />
+    <Project Path="src/Sahod.Domain/Sahod.Domain.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Sahod.IntegrationTests/Sahod.IntegrationTests.csproj" />
+    <Project Path="tests/Sahod.UnitTests/Sahod.UnitTests.csproj" />
+  </Folder>
+</Solution>
