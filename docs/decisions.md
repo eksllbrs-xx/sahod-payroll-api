@@ -30,7 +30,7 @@ Short records of the decisions that shape Sahod, why they were made and what the
 
 **Context.** The classic payroll fraud is one person preparing and paying their own run. The classic payroll accident is a recompute after payment that quietly changes what was already paid.
 
-**Decision.** A user with the approver role approves a run; the API refuses it if they prepared it (`403`), and a CHECK constraint (`ApprovedBy <> PreparedBy`) refuses it in the database too. After approval, timesheets and salaries in the period can't be changed through the API, and `BEFORE UPDATE`/`BEFORE DELETE` triggers on `payslips` and `payslip_lines` reject any change to an approved run's rows.
+**Decision.** A user with the approver role approves a run; the API refuses it if they prepared it (`403`), and a CHECK constraint (`ApprovedBy <> PreparedBy`) refuses it in the database too. After approval, timesheets, salaries, holidays and rate tables that would affect the period can't be changed through the API (`409`). In the database, triggers reject any change to an approved `pay_runs` row and any insert, update or delete of the `payslips`, `payslip_lines` and `pay_run_rate_tables` rows of an approved run.
 
 **Consequences.** A small company needs at least two staff accounts to finish a run; that is the point. Corrections go into a later run, which is how payroll is corrected in practice anyway. The triggers are MySQL-specific and are created by a migration; integration tests prove they fire.
 
@@ -65,3 +65,14 @@ Short records of the decisions that shape Sahod, why they were made and what the
 **Decision.** A convention converts `DateOnly` (and `DateOnly?`) to `DateTime` at midnight, keeping the column type `DATE`.
 
 **Consequences.** The domain keeps using `DateOnly`, and the database still stores plain dates, so check constraints and indexes work as before; the migration didn't change. Every integration test that reads an employee covers it; removing the converter makes most of them fail with the cast error.
+
+## ADR-009: Approve only what was computed, and close approved periods under a lock
+
+**Context.** Between preparing a run and approving it, someone can still correct a timesheet. Without a check, the approver would approve payslips that no longer match the timesheets. The reverse race matters too: a timesheet edit that commits just after an approval changes the inputs of a run that is already final.
+
+**Decision.**
+- When payslips are computed, the run stores a SHA-256 fingerprint of everything they came from: each employee's salary, contribution base, rest days and timesheet days, the period's holidays, the rate table versions, and the exclusions. Approval computes the fingerprint again, under the run's row lock (ADR-005), and refuses with `409` ("recompute, check, then approve") if it differs.
+- Every change to a timesheet, salary, holiday or rate table first reads the approved runs it could affect with `SELECT … FOR SHARE`, in the same transaction as the change. If the change commits first, the approval waits for it on the row lock and then sees a different fingerprint. If the approval commits first, the change waits and then sees an approved run, and gets `409`.
+- Preparing a run first inserts the run row on its own, so a second prepare of the same period fails at once on the unique index with `409`. Only then are the payslips computed, under the run's row lock.
+
+**Consequences.** An approved run always matches its inputs, and the race tests prove it both ways: they run an edit against an approval in twelve rounds, staggered so that each side wins some rounds, and require both outcomes to occur. Taking out `FOR SHARE` makes them fail. The first version of "prepare" computed the payslips in the same transaction as the claim. Five simultaneous prepares then deadlocked: deleting a new run's non-existent payslips still takes range locks in MySQL, and two transactions then inserted into each other's ranges. The race tests caught it, and splitting the claim from the computation fixed it. This is the same lesson as OrderFlow's ADR-009 and ClinicBook's ADR-007. The cost is that a prepare that fails while computing leaves an empty draft, which can be recomputed or discarded.

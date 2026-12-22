@@ -38,6 +38,8 @@ stateDiagram-v2
 - **Draft**: payslips exist and can be read, recomputed or discarded. Recomputing replaces all payslips of the run.
 - **Approved**: final. Payslips, their lines and the rate versions they used never change. Timesheets and salaries dated inside the period are locked too. A mistake found later is corrected with an adjustment line in a later run (v1: entered as a timesheet or one-off adjustment in the next period).
 - Approving and recomputing take a lock on the pay-run row first, so two simultaneous actions on one run queue up: one succeeds, the other sees the new state and gets `409` (ADR-005).
+- A run stores a fingerprint of its inputs. Approval recomputes the fingerprint and refuses (`409`) if a timesheet, salary, holiday or rate changed since the payslips were computed: the approver always approves what they saw (ADR-009).
+- Employees who join or leave during the period are not paid by the run; they are listed in its `exclusions` with the reason, for the officer to pay outside it (v1 pays full periods only).
 
 ## 3. Data model
 
@@ -73,7 +75,8 @@ erDiagram
 | `pay_runs` | UNIQUE (PeriodStart); CHECK Status IN ('Draft','Approved'); CHECK ApprovedBy <> PreparedBy | One run per period; separation of duties, also in the database |
 | `pay_run_rate_tables` | PK (PayRunId, RateTableId) | Records exactly which table versions a run used |
 | `payslips` | UNIQUE (PayRunId, EmployeeId) | One payslip per employee per run |
-| Triggers | `BEFORE UPDATE/DELETE` on `payslips`, `payslip_lines` when the run is approved | An approved run cannot be changed, even by a bug or a manual SQL statement (ADR-004) |
+| `payslips` | CHECK Net = Gross − Deductions AND Net ≥ 0 | A stored payslip always adds up |
+| Triggers | `BEFORE UPDATE/DELETE` on an approved `pay_runs` row; `BEFORE INSERT/UPDATE/DELETE` on `payslips`, `payslip_lines` and `pay_run_rate_tables` of an approved run; `BEFORE UPDATE/DELETE` on `rate_tables` | An approved run and the rates it used cannot be changed, even by a bug or a manual SQL statement (ADR-003, ADR-004) |
 
 Money columns are `DECIMAL(12,2)`; rates inside the JSON brackets are decimals in the domain model and validated when a table version is added.
 
@@ -110,14 +113,15 @@ Every box produces payslip lines; the totals are sums of already-rounded lines (
 | POST | `/api/timesheets/import` (CSV body, all rows or none) | payroll officer |
 | POST | `/api/pay-runs` `{ periodStart }` | payroll officer: prepare a draft |
 | POST | `/api/pay-runs/{id}/recompute` | payroll officer |
-| POST | `/api/pay-runs/{id}/approve` | approver, not the preparer |
+| POST | `/api/pay-runs/{id}/approve` | approver, not the preparer; `409` if the inputs changed since computing |
 | DELETE | `/api/pay-runs/{id}` | payroll officer: discard a draft |
-| GET | `/api/pay-runs/{id}`, `/api/pay-runs/{id}/payslips` | staff |
+| GET | `/api/pay-runs`, `/api/pay-runs/{id}`, `/api/pay-runs/{id}/payslips` | payroll staff |
 | GET | `/api/pay-runs/{id}/register.csv` | staff |
 | GET | `/api/reports/remittances/{year}/{month}.csv` | staff |
 | GET | `/api/payslips/{id}`, `/api/payslips/{id}.pdf` | staff, or the employee it belongs to |
 | GET | `/api/me/payslips` | employee |
-| GET/POST | `/api/rate-tables` | admin |
+| GET | `/api/rate-tables` | admin and payroll staff |
+| POST | `/api/rate-tables` (a new version; `409` if it would start inside an approved period) | admin |
 
 The timesheet import takes a `text/csv` body of at most 1 MB and 5,000 rows:
 
