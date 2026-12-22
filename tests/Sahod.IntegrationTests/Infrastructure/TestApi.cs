@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Sahod.Api.Features.Auth;
 using Sahod.Api.Features.Employees;
+using Sahod.Api.Features.PayRuns;
 using Sahod.Api.Features.Users;
 using Sahod.Domain.Users;
 
@@ -64,6 +65,13 @@ internal sealed class TestApi : IAsyncDisposable
         var response = await Officer.PostAsJsonAsync("/api/employees", request, Json, Ct);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<EmployeeResponse>(Json, Ct))!;
+    }
+
+    public async Task<PayRunResponse> PrepareAsync(DateOnly periodStart)
+    {
+        var response = await Officer.PostAsJsonAsync("/api/pay-runs", new PreparePayRunRequest(periodStart), Json, Ct);
+        Assert.Equal(System.Net.HttpStatusCode.Created, response.StatusCode);
+        return await response.ReadAsync<PayRunResponse>();
     }
 
     public async ValueTask DisposeAsync() => await Factory.DisposeAsync();
