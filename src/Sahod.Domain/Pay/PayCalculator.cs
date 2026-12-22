@@ -1,5 +1,6 @@
 using System.Globalization;
 using Sahod.Domain.Calendar;
+using Sahod.Domain.Timesheets;
 
 namespace Sahod.Domain.Pay;
 
@@ -64,35 +65,11 @@ public static class PayCalculator
             }
 
             var type = input.Calendar.Classify(day.Date);
-            Validate(day, type);
+            TimesheetRules.Check(day, type);
             result.Add((day, type));
         }
 
         return result;
-    }
-
-    private static void Validate(WorkDay day, DayType type)
-    {
-        var date = $"{day.Date:yyyy-MM-dd}";
-        if (day.RegularHours is < 0 or > HoursPerDay)
-        {
-            throw new PayrollRuleException($"{date}: regular hours are 0 to 8; record hours beyond 8 as overtime.");
-        }
-
-        if (day.OvertimeHours < 0 || day.NightHours < 0 || day.RegularHours + day.OvertimeHours > 24)
-        {
-            throw new PayrollRuleException($"{date}: hours can't be negative or add up to more than 24.");
-        }
-
-        if (day.NightHours > day.RegularHours + day.OvertimeHours)
-        {
-            throw new PayrollRuleException($"{date}: night hours can't be more than the hours worked.");
-        }
-
-        if (day.Absent && (type != DayType.OrdinaryWorkingDay || day.RegularHours + day.OvertimeHours > 0))
-        {
-            throw new PayrollRuleException($"{date}: an absence is a working day with no hours worked.");
-        }
     }
 
     private static void Earnings(PayInput input, List<(WorkDay Day, DayType Type)> days, List<PayslipLine> lines)
