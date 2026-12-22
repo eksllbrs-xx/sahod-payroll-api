@@ -1,0 +1,51 @@
+# Design decisions
+
+Short records of the decisions that shape Sahod, why they were made and what they cost.
+
+## ADR-001: The pay rules live in a pure calculator
+
+**Context.** Payroll logic tends to spread across controllers, SQL and spreadsheets until nobody can say which rule produced a number. The rules here (premiums by day type, contribution brackets, the tax table) are exactly the part that must be right and that changes when the law changes.
+
+**Decision.** `Sahod.Domain` has no I/O. `PayCalculator.Compute` takes an employee's salary, the classified days of the period with their hours, and the rate tables in effect, and returns a list of payslip lines. The API loads the inputs, calls it, and saves the result.
+
+**Consequences.** Almost every rule is tested with fast unit tests built from hand-computed payslips; the integration tests only have to show that the right inputs reach the calculator and that the results are saved and locked correctly. The price is a translation step between database rows and calculator inputs.
+
+## ADR-002: Money is `decimal`, rounded once per line
+
+**Context.** Pay is full of divisions (× 12 ÷ 261, ÷ 8, ÷ 2) that do not come out even. Rounding at different steps produces payslips whose lines don't add up to their totals, or that differ by a centavo between two runs of the same data.
+
+**Decision.** Rates (daily, hourly) are kept unrounded. Each payslip line is computed from unrounded inputs and rounded once to centavos, half away from zero. Gross, deductions and net are sums of the rounded lines.
+
+**Consequences.** A payslip always adds up exactly, and the same inputs always give the same payslip. A line's amount can differ by a centavo from what a spreadsheet that rounds the hourly rate first would show; the tests document the convention.
+
+## ADR-003: Statutory rates are dated, immutable data
+
+**Context.** SSS, PhilHealth, Pag-IBIG and BIR change their tables every year or two, sometimes on dates that are not the first of a year. If the rates were constants in code, a change would need a release, and recomputing an old period would silently use new rates.
+
+**Decision.** Each table version is a row in `rate_tables` with its kind, an effective date and its brackets as JSON. Versions are validated by the domain when added and are never updated. A pay run uses, for each kind, the latest version effective on the period's last day, and records in `pay_run_rate_tables` which versions it used.
+
+**Consequences.** A new table is a data change an administrator can make ahead of time. Old runs can always be explained with the rates they used. JSON keeps four differently shaped tables in one place; the cost is that the database can't check the brackets' shape, so the domain validation is the guard and is unit-tested.
+
+## ADR-004: Approval by a second person, and approved runs are read-only in the database
+
+**Context.** The classic payroll fraud is one person preparing and paying their own run. The classic payroll accident is a recompute after payment that quietly changes what was already paid.
+
+**Decision.** A user with the approver role approves a run; the API refuses it if they prepared it (`403`), and a CHECK constraint (`ApprovedBy <> PreparedBy`) refuses it in the database too. After approval, timesheets and salaries in the period can't be changed through the API, and `BEFORE UPDATE`/`BEFORE DELETE` triggers on `payslips` and `payslip_lines` reject any change to an approved run's rows.
+
+**Consequences.** A small company needs at least two staff accounts to finish a run; that is the point. Corrections go into a later run, which is how payroll is corrected in practice anyway. The triggers are MySQL-specific and are created by a migration; integration tests prove they fire.
+
+## ADR-005: Lock the pay-run row before changing it
+
+**Context.** Recompute replaces all payslips of a run; approve freezes them. If both happen at once, an approval could freeze a half-replaced set. My other projects (OrderFlow ADR-009, ClinicBook ADR-007) also showed that concurrent updates that insert child rows can deadlock in MySQL and surface as `500`s.
+
+**Decision.** Recompute, approve and discard run in a transaction that starts with `SELECT … FOR UPDATE` on the pay-run row and then re-reads its status. A `Version` concurrency token stays as a second guard.
+
+**Consequences.** Actions on one run happen one after another; the loser sees the new status and gets `409`. Race tests with simultaneous approvals and an approval racing a recompute show it.
+
+## ADR-006: Contributions on the monthly basic salary, half in each run
+
+**Context.** The agencies define contributions per month, but pay is semi-monthly. Employers choose between deducting everything in one cutoff and splitting it.
+
+**Decision.** Each contribution is computed on the monthly basic salary in effect on the **first day of the month** and deducted half in each of the month's two runs (the first run takes the half rounded down to the centavo, the second takes the rest, so the month adds up). Overtime and premiums don't change the contribution base in v1.
+
+**Consequences.** Net pay is even across the month, and the remittance report for a month is the sum of its two runs. A raise from the 16th raises that period's basic pay at once but the contributions only from the next month; using one base per month is what keeps the two halves consistent. The calculator takes the contribution base as a separate input, and a unit test covers the raise-on-the-16th case.
