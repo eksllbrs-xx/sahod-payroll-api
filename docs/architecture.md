@@ -52,8 +52,8 @@ erDiagram
     PAY_RUNS }o--|{ RATE_TABLES : "computed with"
 
     USERS { char36 Id PK; varchar Email UK; varchar PasswordHash; varchar Role }
-    EMPLOYEES { char36 Id PK; varchar EmployeeNo UK; char36 UserId FK "nullable, UK"; varchar Name; date HiredOn; date EndedOn; varchar RestDays }
-    SALARIES { bigint Id PK; char36 EmployeeId FK; date EffectiveFrom; decimal12_2 MonthlyBasic }
+    EMPLOYEES { char36 Id PK; varchar EmployeeNo UK; char36 UserId FK "nullable, UK"; varchar FullName; date HiredOn; date EndedOn; int RestDayMask }
+    SALARIES { bigint Id PK; char36 EmployeeId FK; date EffectiveFrom "1st or 16th"; decimal12_2 MonthlyBasic; char36 CreatedBy FK }
     HOLIDAYS { date Date PK; varchar Kind; varchar Name }
     TIMESHEET_ENTRIES { bigint Id PK; char36 EmployeeId FK; date WorkDate; decimal4_2 RegularHours; decimal4_2 OvertimeHours; decimal4_2 NightHours; bool Absent }
     RATE_TABLES { int Id PK; varchar Kind; date EffectiveFrom; json Brackets }
@@ -97,12 +97,17 @@ Every box produces payslip lines; the totals are sums of already-rounded lines (
 
 | Method | Path | Who |
 |---|---|---|
-| POST | `/api/auth/login` | anyone (rate-limited) |
-| GET/POST/PUT | `/api/employees`, `/api/employees/{id}` | payroll officer |
+| POST | `/api/auth/login` | anyone (rate-limited, lockout after 5 failures) |
+| GET | `/api/auth/me` | any signed-in user |
+| GET/POST | `/api/users` | admin; an Employee account is linked to one employee |
+| GET | `/api/employees`, `/api/employees/{id}` | payroll staff (officer, approver) |
+| POST/PUT | `/api/employees`, `/api/employees/{id}` | payroll officer |
 | POST | `/api/employees/{id}/salaries` | payroll officer |
-| GET/PUT | `/api/holidays/{year}` | payroll officer |
-| PUT | `/api/timesheets/{employeeId}/{date}` | payroll officer |
-| POST | `/api/timesheets/import` (CSV) | payroll officer |
+| GET | `/api/holidays/{year}` | payroll staff |
+| PUT | `/api/holidays/{year}` (replaces the year) | payroll officer |
+| GET | `/api/timesheets?from&to&employeeId` | payroll staff |
+| PUT/DELETE | `/api/timesheets/{employeeId}/{date}` | payroll officer |
+| POST | `/api/timesheets/import` (CSV body, all rows or none) | payroll officer |
 | POST | `/api/pay-runs` `{ periodStart }` | payroll officer: prepare a draft |
 | POST | `/api/pay-runs/{id}/recompute` | payroll officer |
 | POST | `/api/pay-runs/{id}/approve` | approver, not the preparer |
@@ -113,6 +118,16 @@ Every box produces payslip lines; the totals are sums of already-rounded lines (
 | GET | `/api/payslips/{id}`, `/api/payslips/{id}.pdf` | staff, or the employee it belongs to |
 | GET | `/api/me/payslips` | employee |
 | GET/POST | `/api/rate-tables` | admin |
+
+The timesheet import takes a `text/csv` body of at most 1 MB and 5,000 rows:
+
+```
+employee_no,date,regular_hours,overtime_hours,night_hours,absent
+E-0001,2026-06-01,8,2,0,
+E-0002,2026-06-01,0,0,0,yes
+```
+
+If any row is wrong, nothing is saved and the `400` response lists every error with its line number in `rowErrors`.
 
 Errors are RFC 9457 ProblemDetails: `400` for rule violations, `403` for the wrong role or the preparer approving, `404` for another employee's payslip (no hint that it exists), `409` for a run that is no longer a draft or a period that already has one.
 

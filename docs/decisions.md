@@ -49,3 +49,19 @@ Short records of the decisions that shape Sahod, why they were made and what the
 **Decision.** Each contribution is computed on the monthly basic salary in effect on the **first day of the month** and deducted half in each of the month's two runs (the first run takes the half rounded down to the centavo, the second takes the rest, so the month adds up). Overtime and premiums don't change the contribution base in v1.
 
 **Consequences.** Net pay is even across the month, and the remittance report for a month is the sum of its two runs. A raise from the 16th raises that period's basic pay at once but the contributions only from the next month; using one base per month is what keeps the two halves consistent. The calculator takes the contribution base as a separate input, and a unit test covers the raise-on-the-16th case.
+
+## ADR-007: Short-lived access tokens only, no refresh tokens
+
+**Context.** ClinicBook, my earlier project, has rotating refresh tokens with reuse detection, because patients stay signed in on their phones for weeks. Sahod's users are a few staff members working a payroll session at a desk, and the data is salaries.
+
+**Decision.** Sign-in returns a JWT access token valid for 60 minutes (configurable from 5 to 480), with the role in it. There are no refresh tokens: after an hour the user signs in again. Sign-in is rate-limited per client address, and five failures in a row lock the account for 15 minutes. Every failure gets the same message, so sign-in doesn't reveal which emails have accounts. Accounts are created by an administrator; there is no self-registration.
+
+**Consequences.** Less code and fewer tables, and a stolen token is useful for an hour at most. A token can't be revoked before it expires: removing someone's access takes effect at their next sign-in. For a small internal tool that is an acceptable trade; a bigger deployment would add refresh tokens or a token deny-list.
+
+## ADR-008: Store `DateOnly` through a value converter
+
+**Context.** Dates without times are everywhere here: hire dates, salary start dates, holidays, timesheet days. EF Core maps `DateOnly` to a MySQL `DATE` column, but MySql.EntityFrameworkCore 10.0.12 reads the column back as a `DateTime`, and every query that loads an employee failed with `InvalidCastException`. ClinicBook hit the same bug with `TimeOnly` (its ADR-003).
+
+**Decision.** A convention converts `DateOnly` (and `DateOnly?`) to `DateTime` at midnight, keeping the column type `DATE`.
+
+**Consequences.** The domain keeps using `DateOnly`, and the database still stores plain dates, so check constraints and indexes work as before; the migration didn't change. Every integration test that reads an employee covers it; removing the converter makes most of them fail with the cast error.
