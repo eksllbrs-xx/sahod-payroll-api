@@ -40,3 +40,22 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build container image
         run: docker build -t sahod-api:ci .
+      # The tests connect to MySQL as root; this starts the real stack as the ordinary app user, so a migration
+      # that needs more privileges fails here. Throwaway random secrets, never stored.
+      - name: Start the stack and wait until it is ready
+        run: |
+          {
+            echo "MYSQL_ROOT_PASSWORD=$(openssl rand -hex 16)"
+            echo "MYSQL_PASSWORD=$(openssl rand -hex 16)"
+            echo "JWT_SIGNING_KEY=$(openssl rand -base64 48)"
+          } > .env
+          docker compose up -d --build
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:8080/health/ready && exit 0
+            sleep 2
+          done
+          docker compose logs api
+          exit 1
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v

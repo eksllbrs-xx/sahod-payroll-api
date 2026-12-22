@@ -3,6 +3,9 @@
 services:
   mysql:
     image: mysql:8.4
+    # The migrations create triggers (ADR-004). With binary logging on (MySQL's default), a user without SUPER may
+    # only do that when this is set. The triggers are deterministic, so they replicate safely.
+    command: ["--log-bin-trust-function-creators=1"]
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it in .env}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-sahod}
