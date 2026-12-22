@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Sahod.Domain.Calendar;
 using Sahod.Domain.Employees;
+using Sahod.Domain.PayRuns;
 using Sahod.Domain.Timesheets;
 using Sahod.Domain.Users;
 
@@ -20,6 +21,16 @@ public sealed class SahodDbContext(DbContextOptions<SahodDbContext> options) : D
     public DbSet<TimesheetEntry> TimesheetEntries => Set<TimesheetEntry>();
 
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+
+    public DbSet<RateTableVersion> RateTables => Set<RateTableVersion>();
+
+    public DbSet<PayRun> PayRuns => Set<PayRun>();
+
+    public DbSet<PayRunRateTable> PayRunRateTables => Set<PayRunRateTable>();
+
+    public DbSet<Payslip> Payslips => Set<Payslip>();
+
+    public DbSet<PayslipLineEntry> PayslipLines => Set<PayslipLineEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(SahodDbContext).Assembly);

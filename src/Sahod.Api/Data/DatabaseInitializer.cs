@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Sahod.Api.Features.RateTables;
 using Sahod.Api.Infrastructure.Auth;
 using Sahod.Domain.Users;
 
@@ -25,6 +26,15 @@ public sealed partial class DatabaseInitializer(
         {
             await db.Database.MigrateAsync(cancellationToken);
             LogMigrated(logger);
+        }
+
+        // A new installation starts with the published rates (docs/requirements.md §6).
+        if (!await db.RateTables.AnyAsync(cancellationToken))
+        {
+            var now = time.GetUtcNow().UtcDateTime;
+            db.RateTables.AddRange(RateTableStore.Published().Select(t =>
+                new RateTableVersion(t.Kind, t.EffectiveFrom, RateTableStore.Serialize(t.Table), createdBy: null, now)));
+            await db.SaveChangesAsync(cancellationToken);
         }
 
         var seed = scope.ServiceProvider.GetRequiredService<IOptions<SeedAdminOptions>>().Value;

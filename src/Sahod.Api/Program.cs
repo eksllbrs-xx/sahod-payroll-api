@@ -4,6 +4,8 @@ using Sahod.Api.Data;
 using Sahod.Api.Features.Auth;
 using Sahod.Api.Features.Employees;
 using Sahod.Api.Features.Holidays;
+using Sahod.Api.Features.PayRuns;
+using Sahod.Api.Features.RateTables;
 using Sahod.Api.Features.Timesheets;
 using Sahod.Api.Features.Users;
 using Sahod.Api.Infrastructure;
@@ -36,6 +38,7 @@ builder.Services.AddValidation();
 builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
 builder.Services.AddSahodHealthChecks();
 builder.Services.AddSahodAuth();
+builder.Services.AddScoped<PayRunService>();
 
 var app = builder.Build();
 
@@ -59,6 +62,8 @@ app.MapUserEndpoints();
 app.MapEmployeeEndpoints();
 app.MapHolidayEndpoints();
 app.MapTimesheetEndpoints();
+app.MapRateTableEndpoints();
+app.MapPayRunEndpoints();
 
 app.Run();
 

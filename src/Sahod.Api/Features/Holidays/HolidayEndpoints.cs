@@ -6,6 +6,7 @@ using Sahod.Api.Data;
 using Sahod.Api.Infrastructure;
 using Sahod.Api.Infrastructure.Auth;
 using Sahod.Domain.Calendar;
+using Sahod.Domain.PayRuns;
 
 namespace Sahod.Api.Features.Holidays;
 
@@ -48,6 +49,17 @@ public static class HolidayEndpoints
 
         // Delete and insert in one transaction: readers see the old calendar or the new one, never half of each.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        // Dates inside approved periods must stay as they were (FR-11); the rest of the year can change.
+        var approved = await PeriodLocks.ApprovedPeriodsAsync(db, from, to, ct);
+        var before = await db.Holidays.AsNoTracking().Where(h => h.Date >= from && h.Date <= to).ToListAsync(ct);
+        static IEnumerable<string> Inside(IEnumerable<(DateOnly Date, HolidayKind Kind)> list, IReadOnlyList<PayPeriod> periods) =>
+            list.Where(h => periods.Any(p => p.Contains(h.Date))).Select(h => $"{h.Date:yyyy-MM-dd}:{h.Kind}").Order();
+        if (!Inside(before.Select(h => (h.Date, h.Kind)), approved).SequenceEqual(Inside(holidays.Select(h => (h.Date, h.Kind)), approved)))
+        {
+            throw new PayRunStateException("This would change holidays inside an approved pay period. Only dates outside approved periods can change.");
+        }
+
         await db.Holidays.Where(h => h.Date >= from && h.Date <= to).ExecuteDeleteAsync(ct);
         db.Holidays.AddRange(holidays.Select(h => new Holiday(h.Date, h.Kind, h.Name)));
         db.Record("HolidayCalendar", year, "HolidaysReplaced", principal.GetUserId(), time.GetUtcNow().UtcDateTime, new { Count = holidays.Count });

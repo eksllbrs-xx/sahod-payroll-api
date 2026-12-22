@@ -71,6 +71,8 @@ public static class TimesheetEndpoints
         var calendar = new WorkCalendar(employee.RestDays, await HolidaysAsync(db, date, date, ct));
         Check(employee, day, calendar); // 400 with the rule's message
 
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await PeriodLocks.EnsureOpenAsync(db, date, date, ct); // 409 once the period is approved
         var entry = await db.TimesheetEntries.SingleOrDefaultAsync(t => t.EmployeeId == employeeId && t.WorkDate == date, ct);
         if (entry is null)
         {
@@ -82,12 +84,21 @@ public static class TimesheetEndpoints
             entry.Set(day);
         }
 
-        return await SaveAsync(db, ct) ?? (Results<Ok<TimesheetResponse>, NotFound, ProblemHttpResult>)TypedResults.Ok(Response(entry, calendar));
+        if (await SaveAsync(db, ct) is { } conflict)
+        {
+            return conflict;
+        }
+
+        await tx.CommitAsync(ct);
+        return TypedResults.Ok(Response(entry, calendar));
     }
 
     private static async Task<NoContent> Delete(Guid employeeId, DateOnly date, SahodDbContext db, CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await PeriodLocks.EnsureOpenAsync(db, date, date, ct);
         await db.TimesheetEntries.Where(t => t.EmployeeId == employeeId && t.WorkDate == date).ExecuteDeleteAsync(ct);
+        await tx.CommitAsync(ct);
         return TypedResults.NoContent(); // idempotent
     }
 
@@ -154,9 +165,11 @@ public static class TimesheetEndpoints
                 extensions: new Dictionary<string, object?> { ["rowErrors"] = errors.OrderBy(e => e.Line).ToList() });
         }
 
-        // Update existing entries, add the rest, all in one SaveChanges (one transaction).
+        // Update existing entries and add the rest, in one transaction.
         var ids = valid.Select(v => v.Employee.Id).Distinct().ToList();
         var (from, to) = (valid.Min(v => v.Day.Date), valid.Max(v => v.Day.Date));
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await PeriodLocks.EnsureOpenAsync(db, from, to, ct);
         var existing = await db.TimesheetEntries
             .Where(t => ids.Contains(t.EmployeeId) && t.WorkDate >= from && t.WorkDate <= to)
             .ToDictionaryAsync(t => (t.EmployeeId, t.WorkDate), ct);
@@ -174,7 +187,13 @@ public static class TimesheetEndpoints
             }
         }
 
-        return await SaveAsync(db, ct) ?? (Results<Ok<ImportResult>, ProblemHttpResult>)TypedResults.Ok(new ImportResult(valid.Count, created, valid.Count - created));
+        if (await SaveAsync(db, ct) is { } conflict)
+        {
+            return conflict;
+        }
+
+        await tx.CommitAsync(ct);
+        return TypedResults.Ok(new ImportResult(valid.Count, created, valid.Count - created));
 
         static ProblemHttpResult TooLarge() => TypedResults.Problem(statusCode: StatusCodes.Status413PayloadTooLarge,
             title: "File too large", detail: $"A file can be at most {MaxImportBytes / 1024} KB; split it into several imports.");

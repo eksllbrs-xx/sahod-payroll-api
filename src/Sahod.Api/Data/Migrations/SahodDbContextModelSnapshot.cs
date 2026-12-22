@@ -56,9 +56,58 @@ namespace Sahod.Api.Data.Migrations
                     b.ToTable("audit_entries", (string)null);
                 });
 
+            modelBuilder.Entity("Sahod.Api.Data.PayRunRateTable", b =>
+                {
+                    b.Property<Guid>("PayRunId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("RateTableId")
+                        .HasColumnType("int");
+
+                    b.HasKey("PayRunId", "RateTableId");
+
+                    b.HasIndex("RateTableId");
+
+                    b.ToTable("pay_run_rate_tables", (string)null);
+                });
+
+            modelBuilder.Entity("Sahod.Api.Data.RateTableVersion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("EffectiveFrom")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Json")
+                        .IsRequired()
+                        .HasColumnType("json");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("Kind", "EffectiveFrom")
+                        .IsUnique();
+
+                    b.ToTable("rate_tables", (string)null);
+                });
+
             modelBuilder.Entity("Sahod.Domain.Calendar.Holiday", b =>
                 {
-                    b.Property<DateOnly>("Date")
+                    b.Property<DateTime>("Date")
                         .HasColumnType("date");
 
                     b.Property<string>("Kind")
@@ -94,7 +143,7 @@ namespace Sahod.Api.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
 
-                    b.Property<DateOnly?>("EndedOn")
+                    b.Property<DateTime?>("EndedOn")
                         .HasColumnType("date");
 
                     b.Property<string>("FullName")
@@ -102,7 +151,7 @@ namespace Sahod.Api.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
-                    b.Property<DateOnly>("HiredOn")
+                    b.Property<DateTime>("HiredOn")
                         .HasColumnType("date");
 
                     b.Property<int>("RestDayMask")
@@ -139,7 +188,7 @@ namespace Sahod.Api.Data.Migrations
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("datetime(6)");
 
-                    b.Property<DateOnly>("EffectiveFrom")
+                    b.Property<DateTime>("EffectiveFrom")
                         .HasColumnType("date");
 
                     b.Property<Guid>("EmployeeId")
@@ -160,6 +209,179 @@ namespace Sahod.Api.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_salaries_positive", "MonthlyBasic > 0");
                         });
+                });
+
+            modelBuilder.Entity("Sahod.Domain.PayRuns.PayRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid?>("ApprovedBy")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime?>("ApprovedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Exclusions")
+                        .IsRequired()
+                        .HasColumnType("json");
+
+                    b.Property<string>("InputsHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("char(64)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("PeriodEnd")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("PeriodStart")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("PreparedBy")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("PreparedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovedBy");
+
+                    b.HasIndex("PeriodStart")
+                        .IsUnique();
+
+                    b.HasIndex("PreparedBy");
+
+                    b.ToTable("pay_runs", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_pay_runs_approval", "(Status = 'Draft' AND ApprovedBy IS NULL AND ApprovedUtc IS NULL) OR (Status = 'Approved' AND ApprovedBy IS NOT NULL AND ApprovedUtc IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_pay_runs_period", "PeriodEnd > PeriodStart AND DAY(PeriodStart) IN (1, 16)");
+
+                            t.HasCheckConstraint("CK_pay_runs_second_person", "ApprovedBy IS NULL OR ApprovedBy <> PreparedBy");
+
+                            t.HasCheckConstraint("CK_pay_runs_status", "Status IN ('Draft', 'Approved')");
+                        });
+                });
+
+            modelBuilder.Entity("Sahod.Domain.PayRuns.Payslip", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<decimal>("Deductions")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("EmployeeName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("EmployeeNo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<decimal>("EmployerContributions")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<decimal>("Gross")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<decimal>("MonthlyBasic")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<decimal>("Net")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<Guid>("PayRunId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<decimal>("TaxablePay")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("PayRunId", "EmployeeId")
+                        .IsUnique();
+
+                    b.ToTable("payslips", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_payslips_net", "Net = Gross - Deductions AND Net >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Sahod.Domain.PayRuns.PayslipLineEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<Guid>("PayslipId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
+
+                    b.Property<decimal?>("Rate")
+                        .HasPrecision(14, 6)
+                        .HasColumnType("decimal(14,6)");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PayslipId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("payslip_lines", (string)null);
                 });
 
             modelBuilder.Entity("Sahod.Domain.Timesheets.TimesheetEntry", b =>
@@ -186,7 +408,7 @@ namespace Sahod.Api.Data.Migrations
                         .HasPrecision(4, 2)
                         .HasColumnType("decimal(4,2)");
 
-                    b.Property<DateOnly>("WorkDate")
+                    b.Property<DateTime>("WorkDate")
                         .HasColumnType("date");
 
                     b.HasKey("Id");
@@ -249,6 +471,29 @@ namespace Sahod.Api.Data.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("Sahod.Api.Data.PayRunRateTable", b =>
+                {
+                    b.HasOne("Sahod.Domain.PayRuns.PayRun", null)
+                        .WithMany()
+                        .HasForeignKey("PayRunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Sahod.Api.Data.RateTableVersion", null)
+                        .WithMany()
+                        .HasForeignKey("RateTableId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Sahod.Api.Data.RateTableVersion", b =>
+                {
+                    b.HasOne("Sahod.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Sahod.Domain.Employees.Employee", b =>
                 {
                     b.HasOne("Sahod.Domain.Users.User", null)
@@ -272,6 +517,44 @@ namespace Sahod.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Sahod.Domain.PayRuns.PayRun", b =>
+                {
+                    b.HasOne("Sahod.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Sahod.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("PreparedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Sahod.Domain.PayRuns.Payslip", b =>
+                {
+                    b.HasOne("Sahod.Domain.Employees.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Sahod.Domain.PayRuns.PayRun", null)
+                        .WithMany()
+                        .HasForeignKey("PayRunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Sahod.Domain.PayRuns.PayslipLineEntry", b =>
+                {
+                    b.HasOne("Sahod.Domain.PayRuns.Payslip", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("PayslipId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Sahod.Domain.Timesheets.TimesheetEntry", b =>
                 {
                     b.HasOne("Sahod.Domain.Employees.Employee", null)
@@ -284,6 +567,11 @@ namespace Sahod.Api.Data.Migrations
             modelBuilder.Entity("Sahod.Domain.Employees.Employee", b =>
                 {
                     b.Navigation("Salaries");
+                });
+
+            modelBuilder.Entity("Sahod.Domain.PayRuns.Payslip", b =>
+                {
+                    b.Navigation("Lines");
                 });
 #pragma warning restore 612, 618
         }

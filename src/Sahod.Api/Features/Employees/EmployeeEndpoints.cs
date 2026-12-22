@@ -132,11 +132,14 @@ public static class EmployeeEndpoints
         var now = time.GetUtcNow().UtcDateTime;
         var actor = principal.GetUserId();
         var salary = employee.AddSalary(request.EffectiveFrom, request.MonthlyBasic, actor, now); // 400 if a rule is broken
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await PeriodLocks.EnsureNothingApprovedFromAsync(db, request.EffectiveFrom, ct); // 409: it would change an approved run
         db.Record("Employee", employee.Id, "SalaryAdded", actor, now, new { salary.EffectiveFrom, salary.MonthlyBasic });
 
         try
         {
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
         }
         catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {

@@ -18,6 +18,12 @@ public static class AuthSetup
     /// <summary>Reading employees, salaries, timesheets and pay runs: payroll officers and approvers.</summary>
     public const string PayrollStaffPolicy = "PayrollStaff";
 
+    /// <summary>Approving pay runs.</summary>
+    public const string ApproverPolicy = "Approver";
+
+    /// <summary>Reading the rate tables: administrators maintain them, payroll staff check them.</summary>
+    public const string RateReaderPolicy = "RateReader";
+
     /// <summary>Changing employees, salaries, holidays and timesheets.</summary>
     public const string PayrollOfficerPolicy = "PayrollOfficer";
 
@@ -55,7 +61,9 @@ public static class AuthSetup
         services.AddAuthorizationBuilder()
             .AddPolicy(AdminPolicy, p => p.RequireRole(nameof(UserRole.Admin)))
             .AddPolicy(PayrollStaffPolicy, p => p.RequireRole(nameof(UserRole.PayrollOfficer), nameof(UserRole.Approver)))
-            .AddPolicy(PayrollOfficerPolicy, p => p.RequireRole(nameof(UserRole.PayrollOfficer)));
+            .AddPolicy(PayrollOfficerPolicy, p => p.RequireRole(nameof(UserRole.PayrollOfficer)))
+            .AddPolicy(ApproverPolicy, p => p.RequireRole(nameof(UserRole.Approver)))
+            .AddPolicy(RateReaderPolicy, p => p.RequireRole(nameof(UserRole.Admin), nameof(UserRole.PayrollOfficer), nameof(UserRole.Approver)));
 
         services.AddRateLimiter(limiter =>
         {
