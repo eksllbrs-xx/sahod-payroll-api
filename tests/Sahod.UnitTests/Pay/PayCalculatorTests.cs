@@ -76,6 +76,7 @@ public class PayCalculatorTests
         var payslip = Compute([new WorkDay(June(2), RegularHours: 8, OvertimeHours: 2, NightHours: 3)]);
 
         Assert.Equal(375m, payslip.Line("OT_ORDINARY")!.Amount);    // 2 × 150 × 125%
+        Assert.Equal("Overtime on an ordinary working day (125%)", payslip.Line("OT_ORDINARY")!.Description);
         Assert.Equal(45m, payslip.Line("NIGHT_ORDINARY")!.Amount);  // 3 × 150 × 10%
         Assert.Null(payslip.Line("PREMIUM_ORDINARY"));              // the salary pays the first 8 hours
         Assert.Equal(13_470m, payslip.Gross);

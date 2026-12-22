@@ -90,6 +90,7 @@ public static class PayCalculator
             var type = group.Key;
             var code = PremiumRates.Code(type);
             var label = PremiumRates.Label(type);
+            label = ("aeiou".Contains(label[0], StringComparison.Ordinal) ? "an " : "a ") + label; // "an ordinary working day"
             var dayRate = PremiumRates.FirstEightHours(type);
             var regular = group.Sum(d => d.Day.RegularHours);
             var overtime = group.Sum(d => d.Day.OvertimeHours);
@@ -98,19 +99,19 @@ public static class PayCalculator
             if (regular > 0 && type.IsRestDay())
             {
                 // The monthly salary doesn't pay for rest days: the whole rate is added.
-                AddHours(lines, $"WORK_{code}", $"Work on a {label} ({Percent(dayRate)})", regular, hourly * dayRate);
+                AddHours(lines, $"WORK_{code}", $"Work on {label} ({Percent(dayRate)})", regular, hourly * dayRate);
             }
             else if (regular > 0 && dayRate > 1)
             {
                 // The salary already pays 100% for this day; only the premium is added.
-                AddHours(lines, $"PREMIUM_{code}", $"Premium for work on a {label} (+{Percent(dayRate - 1)})", regular, hourly * (dayRate - 1));
+                AddHours(lines, $"PREMIUM_{code}", $"Premium for work on {label} (+{Percent(dayRate - 1)})", regular, hourly * (dayRate - 1));
             }
 
             var overtimeRate = PremiumRates.Overtime(type);
-            AddHours(lines, $"OT_{code}", $"Overtime on a {label} ({Percent(overtimeRate)})", overtime, hourly * overtimeRate);
+            AddHours(lines, $"OT_{code}", $"Overtime on {label} ({Percent(overtimeRate)})", overtime, hourly * overtimeRate);
 
             // Simplification: one night differential rate per day type, based on the day's first-eight-hours rate.
-            AddHours(lines, $"NIGHT_{code}", $"Night differential on a {label} (10% of {Percent(dayRate)})", night,
+            AddHours(lines, $"NIGHT_{code}", $"Night differential on {label} (10% of {Percent(dayRate)})", night,
                 hourly * dayRate * PremiumRates.NightDifferential);
         }
     }
