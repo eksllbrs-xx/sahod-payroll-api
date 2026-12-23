@@ -116,10 +116,10 @@ Every box produces payslip lines; the totals are sums of already-rounded lines (
 | POST | `/api/pay-runs/{id}/approve` | approver, not the preparer; `409` if the inputs changed since computing |
 | DELETE | `/api/pay-runs/{id}` | payroll officer: discard a draft |
 | GET | `/api/pay-runs`, `/api/pay-runs/{id}`, `/api/pay-runs/{id}/payslips` | payroll staff |
-| GET | `/api/pay-runs/{id}/register.csv` | staff |
-| GET | `/api/reports/remittances/{year}/{month}.csv` | staff |
-| GET | `/api/payslips/{id}`, `/api/payslips/{id}.pdf` | staff, or the employee it belongs to |
-| GET | `/api/me/payslips` | employee |
+| GET | `/api/pay-runs/{id}/register.csv` | payroll staff; one row per payslip and a totals row |
+| GET | `/api/reports/remittances/{year}/{month}.csv` | payroll staff; `409` until both runs of the month are approved |
+| GET | `/api/payslips/{id}`, `/api/payslips/{id}.pdf` | payroll staff, or the employee it belongs to once the run is approved (anyone else: `404`) |
+| GET | `/api/me/payslips` | employee: their approved payslips |
 | GET | `/api/rate-tables` | admin and payroll staff |
 | POST | `/api/rate-tables` (a new version; `409` if it would start inside an approved period) | admin |
 
