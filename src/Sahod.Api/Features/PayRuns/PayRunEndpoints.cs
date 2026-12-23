@@ -64,7 +64,6 @@ public static class PayRunEndpoints
             .WithSummary("Approve a draft; it can never change again. Not by the person who prepared it");
         runs.MapDelete("/{id:guid}", Discard).RequireAuthorization(AuthSetup.PayrollOfficerPolicy).WithSummary("Discard a draft");
 
-        app.MapGet("/api/payslips/{id:guid}", GetPayslip).WithTags("Payslips").RequireAuthorization(AuthSetup.PayrollStaffPolicy);
         return app;
     }
 
@@ -97,9 +96,6 @@ public static class PayRunEndpoints
             .ToListAsync(ct));
     }
 
-    private static async Task<Results<Ok<PayslipResponse>, NotFound>> GetPayslip(Guid id, SahodDbContext db, CancellationToken ct) =>
-        await PayslipAsync(db, id, ct) is { } payslip ? TypedResults.Ok(payslip) : TypedResults.NotFound();
-
     private static async Task<Results<Created<PayRunResponse>, ProblemHttpResult>> Prepare(
         PreparePayRunRequest request, ClaimsPrincipal principal, SahodDbContext db, PayRunService service, TimeProvider time, CancellationToken ct)
     {
@@ -126,15 +122,22 @@ public static class PayRunEndpoints
             return AlreadyPrepared(period); // two officers prepared the same period at the same moment
         }
 
-        // Then compute under the run's row lock, like a recompute. If this fails the empty draft stays and can be
-        // recomputed or discarded.
-        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        // Then compute under the run's row lock, like a recompute. If that fails (a rule is broken, or 13th-month
+        // pay must wait for earlier runs), the claim is withdrawn so that the period can be prepared again.
+        try
         {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
             await LockAsync(db, run.Id, ct);
             await service.ComputeAsync(run, actor, ct, isNew: true);
             db.Record("PayRun", run.Id, "PayRunPrepared", actor, now, new { run.PeriodStart });
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            db.ChangeTracker.Clear();
+            await db.PayRuns.Where(r => r.Id == run.Id && r.Status == PayRunStatus.Draft).ExecuteDeleteAsync(CancellationToken.None);
+            throw;
         }
 
         return TypedResults.Created($"/api/pay-runs/{run.Id}", (await ResponseAsync(db, run.Id, ct))!);

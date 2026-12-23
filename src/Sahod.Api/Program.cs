@@ -5,6 +5,8 @@ using Sahod.Api.Features.Auth;
 using Sahod.Api.Features.Employees;
 using Sahod.Api.Features.Holidays;
 using Sahod.Api.Features.PayRuns;
+using Sahod.Api.Features.Payslips;
+using Sahod.Api.Features.Reports;
 using Sahod.Api.Features.RateTables;
 using Sahod.Api.Features.Timesheets;
 using Sahod.Api.Features.Users;
@@ -40,6 +42,9 @@ builder.Services.AddSahodHealthChecks();
 builder.Services.AddSahodAuth();
 builder.Services.AddScoped<PayRunService>();
 
+// QuestPDF's Community license: free for open-source projects and individuals (see its LICENSE.md).
+QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+
 var app = builder.Build();
 
 app.UseExceptionHandler();
@@ -64,6 +69,8 @@ app.MapHolidayEndpoints();
 app.MapTimesheetEndpoints();
 app.MapRateTableEndpoints();
 app.MapPayRunEndpoints();
+app.MapPayslipEndpoints();
+app.MapReportEndpoints();
 
 app.Run();
 
