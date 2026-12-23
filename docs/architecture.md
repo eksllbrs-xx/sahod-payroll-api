@@ -141,17 +141,19 @@ Errors are RFC 9457 ProblemDetails: `400` for rule violations, `403` for the wro
 sahod-payroll-api/
   src/
     Sahod.Domain/            # no dependencies
-      Pay/                   # PayCalculator, PayslipLine, DayType, PremiumTable, Money (rounding)
+      Pay/                   # PayCalculator, PayInput, PayslipLine, PremiumRates
       Rates/                 # SssTable, PhilHealthTable, PagIbigTable, WithholdingTable (+ validation)
-      Calendar/              # PayPeriod, day classification (rest days, holidays)
+      Calendar/              # PayPeriod, WorkCalendar (rest days, holidays), Holiday
+      Employees/ Users/ Timesheets/ PayRuns/   # entities and their rules
     Sahod.Api/
-      Features/              # Auth, Employees, Timesheets, Holidays, PayRuns, Payslips, Reports, RateTables
-      Data/                  # DbContext, configurations, migrations, seed rate tables, triggers
-      Infrastructure/        # auth, ProblemDetails, audit, PDF rendering
+      Features/              # Auth, Users, Employees, Holidays, Timesheets, RateTables, PayRuns, Payslips (+ PDF), Reports
+      Data/                  # DbContext, configurations, migrations (with the triggers), seeding
+      Infrastructure/        # auth, period locks, ProblemDetails, audit
   tests/
     Sahod.UnitTests/         # calculator and rate tables: hand-computed payslips
     Sahod.IntegrationTests/  # API + real MySQL: workflow, constraints, roles, races
   docs/                      # requirements, architecture, decisions
+  scripts/demo.sh            # one pay period end to end with curl
   Dockerfile  compose.yaml  .env.example  .github/workflows/ci.yml
 ```
 
