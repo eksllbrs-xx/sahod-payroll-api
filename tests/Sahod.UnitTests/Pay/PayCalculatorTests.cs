@@ -216,6 +216,43 @@ public class PayCalculatorTests
     public void Refuses_two_entries_for_one_date() =>
         Assert.Throws<PayrollRuleException>(() => Compute([new WorkDay(June(2), 8), new WorkDay(June(2), 4)]));
 
+    private static readonly PayPeriod SecondHalfOfDecember = PayPeriod.StartingOn(new DateOnly(2026, 12, 16));
+
+    private static ComputedPayslip December(decimal earlier) => PayCalculator.Compute(new PayInput(
+        SecondHalfOfDecember, Salary, Salary, new WorkCalendar(WorkCalendar.Weekend, new Dictionary<DateOnly, HolidayKind>()), [],
+        PublishedRates.Current, earlier));
+
+    [Fact]
+    public void The_second_December_run_adds_a_twelfth_of_the_years_basic_pay_tax_free()
+    {
+        // 23 earlier runs of 13,050 plus this one: 313,200 for the year, a twelfth of it is 26,100.
+        var payslip = December(earlier: 23 * 13_050m);
+
+        Assert.Equal(26_100m, payslip.Line("THIRTEENTH")!.Amount);
+        Assert.Equal(13_050m + 26_100m, payslip.Gross);
+        Assert.Equal(11_973.75m, payslip.TaxablePay); // the same as a normal run: all of it is under 90,000
+    }
+
+    [Fact]
+    public void Thirteenth_month_pay_above_90000_is_taxable()
+    {
+        // 1,186,950 + 13,050 = 1,200,000 for the year: 100,000, of which 10,000 is taxable.
+        var payslip = December(earlier: 1_186_950m);
+
+        Assert.Equal(100_000m, payslip.Line("THIRTEENTH")!.Amount);
+        Assert.Equal(11_973.75m + 10_000m, payslip.TaxablePay);
+    }
+
+    [Fact]
+    public void Thirteenth_month_pay_belongs_only_in_the_second_December_run()
+    {
+        Assert.Null(Compute().Line("THIRTEENTH"));
+        Assert.Throws<PayrollRuleException>(() => PayCalculator.Compute(new PayInput(
+            FirstHalfOfJune, Salary, Salary, CalendarWith(), [], PublishedRates.Current, BasicEarnedEarlierInYear: 1_000m)));
+        var missing = Assert.Throws<PayrollRuleException>(() => December(earlier: -1));
+        Assert.Contains("13th-month", missing.Message);
+    }
+
     [Fact]
     public void The_same_inputs_always_give_the_same_payslip()
     {

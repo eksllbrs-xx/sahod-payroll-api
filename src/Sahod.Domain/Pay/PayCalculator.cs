@@ -15,6 +15,9 @@ public static class PayCalculator
 
     public const decimal HoursPerDay = 8m;
 
+    /// <summary>13th-month pay and other benefits are tax-free up to this amount a year (TRAIN law).</summary>
+    public const decimal ThirteenthMonthExemption = 90_000m;
+
     public static decimal DailyRate(decimal monthlyBasic) => monthlyBasic * 12m / WorkingDaysPerYear;
 
     public static decimal HourlyRate(decimal monthlyBasic) => DailyRate(monthlyBasic) / HoursPerDay;
@@ -30,8 +33,9 @@ public static class PayCalculator
         var lines = new List<PayslipLine>();
 
         Earnings(input, days, lines);
+        var exempt = ThirteenthMonth(input, lines);
         Contributions(input, lines);
-        var taxable = Math.Max(0, Total(lines, LineKind.Earning) - Total(lines, LineKind.Deduction));
+        var taxable = Math.Max(0, Total(lines, LineKind.Earning) - exempt - Total(lines, LineKind.Deduction));
         var tax = input.Rates.Withholding.TaxOn(taxable);
         if (tax > 0)
         {
@@ -114,6 +118,35 @@ public static class PayCalculator
             AddHours(lines, $"NIGHT_{code}", $"Night differential on {label} (10% of {Percent(dayRate)})", night,
                 hourly * dayRate * PremiumRates.NightDifferential);
         }
+    }
+
+    /// <summary>Adds the 13th-month line in the second December run; returns its tax-free part.</summary>
+    private static decimal ThirteenthMonth(PayInput input, List<PayslipLine> lines)
+    {
+        var due = input.Period.Start.Month == 12 && input.Period.IsSecondHalf;
+        if (!due)
+        {
+            return input.BasicEarnedEarlierInYear is null
+                ? 0
+                : throw new PayrollRuleException("13th-month pay is paid only in the second December run.");
+        }
+
+        if (input.BasicEarnedEarlierInYear is not { } earlier || earlier < 0)
+        {
+            throw new PayrollRuleException("The second December run needs the basic pay earned earlier in the year, for the 13th-month pay.");
+        }
+
+        var thisRun = lines.Where(l => l.Code is "BASIC" or "ABSENCE").Sum(l => l.Amount);
+        var basicForYear = earlier + thisRun;
+        var amount = Money.Round(basicForYear / 12);
+        if (amount <= 0)
+        {
+            return 0;
+        }
+
+        lines.Add(new PayslipLine("THIRTEENTH", string.Create(CultureInfo.InvariantCulture,
+            $"13th-month pay (1/12 of {basicForYear:N2} basic pay in {input.Period.Start.Year})"), LineKind.Earning, amount, Quantity: basicForYear));
+        return Math.Min(amount, ThirteenthMonthExemption);
     }
 
     private static void AddHours(List<PayslipLine> lines, string code, string description, decimal hours, decimal rate)

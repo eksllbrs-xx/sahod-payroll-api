@@ -18,10 +18,15 @@ public sealed record WorkDay(DateOnly Date, decimal RegularHours, decimal Overti
 /// </param>
 /// <param name="Calendar">The employee's rest days and the company's holidays.</param>
 /// <param name="Days">Timesheet entries for dates in the period; at most one per date.</param>
+/// <param name="BasicEarnedEarlierInYear">
+/// For the second December run only (FR-7): the basic pay, less absences, on the employee's approved payslips of
+/// the same year. The 13th-month pay is a twelfth of that plus this run's basic pay. Must be null in other runs.
+/// </param>
 public sealed record PayInput(
     PayPeriod Period,
     decimal MonthlyBasic,
     decimal ContributionBase,
     WorkCalendar Calendar,
     IReadOnlyList<WorkDay> Days,
-    StatutoryRates Rates);
+    StatutoryRates Rates,
+    decimal? BasicEarnedEarlierInYear = null);

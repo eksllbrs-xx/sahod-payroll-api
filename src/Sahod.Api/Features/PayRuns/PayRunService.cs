@@ -69,6 +69,7 @@ public sealed class PayRunService(SahodDbContext db, TimeProvider time)
                 .ToListAsync(ct))
             .ToLookup(t => t.EmployeeId, t => t.ToWorkDay());
 
+        var earlier = await BasicEarnedEarlierInYearAsync(period, ct);
         var toPay = new List<(Employee, PayInput)>();
         var exclusions = new List<Exclusion>();
         foreach (var employee in employees)
@@ -88,10 +89,44 @@ public sealed class PayRunService(SahodDbContext db, TimeProvider time)
 
             var contributionBase = employee.SalaryOn(period.MonthStart)?.MonthlyBasic ?? salary!.MonthlyBasic;
             var calendar = new WorkCalendar(employee.RestDays, holidays);
-            toPay.Add((employee, new PayInput(period, salary!.MonthlyBasic, contributionBase, calendar, [.. days[employee.Id].OrderBy(d => d.Date)], rates)));
+            toPay.Add((employee, new PayInput(period, salary!.MonthlyBasic, contributionBase, calendar, [.. days[employee.Id].OrderBy(d => d.Date)], rates,
+                earlier?.GetValueOrDefault(employee.Id, 0m))));
         }
 
         return new Inputs(toPay, exclusions, rateTableIds, Fingerprint(toPay, exclusions, rateTableIds, holidays));
+    }
+
+    /// <summary>
+    /// For the second December run: each employee's basic pay, less absences, on the year's approved payslips
+    /// (FR-7). Null for any other run. Refuses while an earlier run of the year is still a draft, because its
+    /// basic pay would be left out of the 13th-month pay.
+    /// </summary>
+    private async Task<Dictionary<Guid, decimal>?> BasicEarnedEarlierInYearAsync(PayPeriod period, CancellationToken ct)
+    {
+        if (period.Start.Month != 12 || !period.IsSecondHalf)
+        {
+            return null;
+        }
+
+        var yearStart = new DateOnly(period.Start.Year, 1, 1);
+        var drafts = await db.PayRuns.AsNoTracking()
+            .Where(r => r.PeriodStart >= yearStart && r.PeriodStart < period.Start && r.Status == PayRunStatus.Draft)
+            .Select(r => r.PeriodStart).OrderBy(d => d).ToListAsync(ct);
+        if (drafts.Count > 0)
+        {
+            throw new PayRunStateException(
+                $"The run for {PayPeriod.StartingOn(drafts[0])} is still a draft. Approve or discard the year's earlier runs before computing 13th-month pay.");
+        }
+
+        return await (
+                from line in db.PayslipLines
+                join slip in db.Payslips on line.PayslipId equals slip.Id
+                join run in db.PayRuns on slip.PayRunId equals run.Id
+                where run.Status == PayRunStatus.Approved && run.PeriodStart >= yearStart && run.PeriodStart < period.Start
+                      && (line.Code == "BASIC" || line.Code == "ABSENCE")
+                group line.Amount by slip.EmployeeId into g
+                select new { EmployeeId = g.Key, Basic = g.Sum() })
+            .ToDictionaryAsync(x => x.EmployeeId, x => x.Basic, ct);
     }
 
     private static string Fingerprint(
@@ -111,6 +146,7 @@ public sealed class PayRunService(SahodDbContext db, TimeProvider time)
                 p.Input.MonthlyBasic,
                 p.Input.ContributionBase,
                 p.Input.Days,
+                p.Input.BasicEarnedEarlierInYear,
             }),
         };
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(canonical, Json))));
