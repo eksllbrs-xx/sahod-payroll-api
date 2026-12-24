@@ -102,19 +102,83 @@ public sealed class PayRunTests(MySqlFixture mySql)
         Assert.Equal(HttpStatusCode.BadRequest, odd.StatusCode);
     }
 
+    private static async Task<PayslipResponse> PayslipOfAsync(TestApi api, Guid runId)
+    {
+        var id = Assert.Single(await (await api.Officer.GetAsync($"/api/pay-runs/{runId}/payslips", Ct)).ReadAsync<List<PayslipSummary>>()).Id;
+        return await (await api.Officer.GetAsync($"/api/payslips/{id}", Ct)).ReadAsync<PayslipResponse>();
+    }
+
+    private static Task<HttpResponseMessage> EndAsync(TestApi api, Guid employeeId, DateOnly endedOn) =>
+        api.Officer.PutAsJsonAsync($"/api/employees/{employeeId}",
+            new UpdateEmployeeRequest("Juan dela Cruz", null, [DayOfWeek.Saturday, DayOfWeek.Sunday], endedOn), TestApi.Json, Ct);
+
+    private static decimal Amount(PayslipResponse p, string code) => p.Lines.Single(l => l.Code == code).Amount;
+
     [Fact]
-    public async Task Employees_who_join_during_the_period_are_listed_as_exclusions()
+    public async Task A_joiner_is_paid_for_the_working_days_since_joining()
     {
         await using var api = await TestApi.StartAsync(mySql);
-        await api.CreateEmployeeAsync("E-0001");
-        await api.CreateEmployeeAsync("E-0002", hiredOn: new DateOnly(2026, 6, 8));
+        await api.CreateEmployeeAsync(hiredOn: new DateOnly(2026, 6, 8));
 
         var run = await api.PrepareAsync(June1);
+        var payslip = await PayslipOfAsync(api, run.Id);
 
-        Assert.Equal(1, run.Totals.Payslips);
-        var exclusion = Assert.Single(run.Exclusions);
-        Assert.Equal("E-0002", exclusion.EmployeeNo);
-        Assert.Contains("Hired on 2026-06-08", exclusion.Reason);
+        Assert.Empty(run.Exclusions);
+        Assert.Equal(7_118.18m, Amount(payslip, "BASIC")); // 6 of 11 working days of 13,050
+        Assert.Contains("joined 2026-06-08", payslip.Lines.Single(l => l.Code == "BASIC").Description);
+    }
+
+    [Fact]
+    public async Task A_leaver_pays_a_month_of_contributions_on_what_they_earned()
+    {
+        await using var api = await TestApi.StartAsync(mySql);
+        var employee = await api.CreateEmployeeAsync();
+        (await EndAsync(api, employee.Id, new DateOnly(2026, 6, 10))).EnsureSuccessStatusCode();
+
+        var payslip = await PayslipOfAsync(api, (await api.PrepareAsync(June1)).Id);
+
+        // 8 of 11 working days: 9,490.91 is all they earn in June, so the whole month's contributions are on it:
+        // SSS on an MSC of 9,500 (5% = 475), PhilHealth on its 10,000 floor (half of 500 = 250).
+        Assert.Equal(9_490.91m, Amount(payslip, "BASIC"));
+        Assert.Equal(475m, Amount(payslip, "SSS_EE"));
+        Assert.Equal(250m, Amount(payslip, "PHIC_EE"));
+    }
+
+    [Fact]
+    public async Task A_second_half_run_computed_before_the_first_is_approved_must_be_recomputed()
+    {
+        await using var api = await TestApi.StartAsync(mySql);
+        await api.CreateEmployeeAsync();
+        var first = await api.PrepareAsync(June1);
+        var second = await api.PrepareAsync(new DateOnly(2026, 6, 16));
+        (await api.Approver.PostAsync($"/api/pay-runs/{first.Id}/approve", null, Ct)).EnsureSuccessStatusCode();
+
+        // The second run was computed without the first run's deductions: approving it as it is would be stale.
+        Assert.Equal(HttpStatusCode.Conflict, (await api.Approver.PostAsync($"/api/pay-runs/{second.Id}/approve", null, Ct)).StatusCode);
+        (await api.Officer.PostAsync($"/api/pay-runs/{second.Id}/recompute", null, Ct)).EnsureSuccessStatusCode();
+        (await api.Approver.PostAsync($"/api/pay-runs/{second.Id}/approve", null, Ct)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task A_leaver_set_after_the_first_run_is_approved_makes_the_month_add_up()
+    {
+        await using var api = await TestApi.StartAsync(mySql);
+        var employee = await api.CreateEmployeeAsync();
+        var first = await api.PrepareAsync(June1);
+        (await api.Approver.PostAsync($"/api/pay-runs/{first.Id}/approve", null, Ct)).EnsureSuccessStatusCode();
+
+        // The end date can't reach into the approved period, but after it is fine.
+        Assert.Equal(HttpStatusCode.Conflict, (await EndAsync(api, employee.Id, new DateOnly(2026, 6, 10))).StatusCode);
+        (await EndAsync(api, employee.Id, new DateOnly(2026, 6, 22))).EnsureSuccessStatusCode();
+
+        var second = await PayslipOfAsync(api, (await api.PrepareAsync(new DateOnly(2026, 6, 16))).Id);
+        var firstPayslip = await PayslipOfAsync(api, first.Id);
+
+        // June earnings: 13,050 + 5 of 11 working days (5,931.82) = 18,981.82, an SSS MSC of 19,000: 950 a month.
+        // The first run already deducted 650, so the second takes 300.
+        Assert.Equal(5_931.82m, Amount(second, "BASIC"));
+        Assert.Equal(300m, Amount(second, "SSS_EE"));
+        Assert.Equal(950m, Amount(firstPayslip, "SSS_EE") + Amount(second, "SSS_EE"));
     }
 
     [Fact]

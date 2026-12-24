@@ -253,6 +253,82 @@ public class PayCalculatorTests
         Assert.Contains("13th-month", missing.Message);
     }
 
+    private static ComputedPayslip Partial(
+        PayPeriod period, DateOnly? hiredOn = null, DateOnly? endedOn = null, MonthContributions? earlier = null, IReadOnlyList<WorkDay>? days = null) =>
+        PayCalculator.Compute(new PayInput(period, Salary, Salary, CalendarWith(), days ?? [], PublishedRates.Current,
+            HiredOn: hiredOn, EndedOn: endedOn, EarlierInMonth: earlier));
+
+    [Fact]
+    public void A_joiner_is_paid_the_share_of_the_periods_working_days()
+    {
+        // 1-15 June has 11 working days; joining Monday 8 June leaves 6 of them: 13,050 × 6 / 11.
+        var payslip = Partial(FirstHalfOfJune, hiredOn: June(8));
+
+        var basic = payslip.Line("BASIC")!;
+        Assert.Equal(7_118.18m, basic.Amount);
+        Assert.Equal(6m, basic.Quantity);
+        Assert.Equal("Basic pay for 6 of 11 working days (joined 2026-06-08)", basic.Description);
+        Assert.Equal(650m, payslip.Line("SSS_EE")!.Amount); // still in the second run: half of the month
+    }
+
+    [Fact]
+    public void A_leaver_in_the_first_half_pays_the_whole_months_contributions_in_it()
+    {
+        // Leaving Wednesday 10 June: 8 of 11 working days, and there is no second run to take the other half.
+        var payslip = Partial(FirstHalfOfJune, endedOn: June(10));
+
+        Assert.Equal(9_490.91m, payslip.Line("BASIC")!.Amount);
+        Assert.Equal(1_300m, payslip.Line("SSS_EE")!.Amount);
+        Assert.Equal(652.50m, payslip.Line("PHIC_EE")!.Amount);
+        Assert.Equal(200m, payslip.Line("HDMF_EE")!.Amount);
+    }
+
+    [Fact]
+    public void A_joiner_in_the_second_half_pays_the_whole_months_contributions_in_it()
+    {
+        // 16-30 June has 11 working days; joining Monday 22 June leaves 7: 13,050 × 7 / 11.
+        var payslip = Partial(SecondHalfOfJune, hiredOn: June(22));
+
+        Assert.Equal(8_304.55m, payslip.Line("BASIC")!.Amount);
+        Assert.Equal(1_300m, payslip.Line("SSS_EE")!.Amount);
+    }
+
+    [Fact]
+    public void The_second_run_takes_what_the_first_run_did_not()
+    {
+        // The first run deducted less than half (say its base was lower): the second makes up the month.
+        var earlier = new MonthContributions(500m, 1_000m, 15m, 300m, 300m, 100m, 100m);
+
+        var payslip = Partial(SecondHalfOfJune, earlier: earlier);
+
+        Assert.Equal(800m, payslip.Line("SSS_EE")!.Amount);   // 1,300 − 500
+        Assert.Equal(352.50m, payslip.Line("PHIC_EE")!.Amount); // 652.50 − 300
+        Assert.Equal(100m, payslip.Line("HDMF_EE")!.Amount);  // 200 − 100
+        Assert.Equal(1_600m, payslip.Line("SSS_ER")!.Amount);  // 2,600 − 1,000
+    }
+
+    [Fact]
+    public void A_part_period_never_pays_more_than_a_whole_one()
+    {
+        // 1 August 2026 is a Saturday: joining Monday 3 August misses no working day, so it is a whole period.
+        var august = PayPeriod.StartingOn(new DateOnly(2026, 8, 1));
+        var payslip = PayCalculator.Compute(new PayInput(august, Salary, Salary,
+            new WorkCalendar(WorkCalendar.Weekend, new Dictionary<DateOnly, HolidayKind>()), [], PublishedRates.Current,
+            HiredOn: new DateOnly(2026, 8, 3)));
+
+        Assert.Equal(13_050m, payslip.Line("BASIC")!.Amount);
+        Assert.Equal("Basic pay (half of the monthly salary)", payslip.Line("BASIC")!.Description);
+    }
+
+    [Fact]
+    public void Timesheet_days_outside_the_employment_are_refused()
+    {
+        var error = Assert.Throws<PayrollRuleException>(() =>
+            Partial(FirstHalfOfJune, hiredOn: June(8), days: [new WorkDay(June(3), 8)]));
+
+        Assert.Contains("outside the employee's employment", error.Message);
+    }
+
     [Fact]
     public void The_same_inputs_always_give_the_same_payslip()
     {

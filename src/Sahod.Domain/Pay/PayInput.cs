@@ -18,6 +18,12 @@ public sealed record WorkDay(DateOnly Date, decimal RegularHours, decimal Overti
 /// </param>
 /// <param name="Calendar">The employee's rest days and the company's holidays.</param>
 /// <param name="Days">Timesheet entries for dates in the period; at most one per date.</param>
+/// <param name="HiredOn">The employee's first day; null if it is before the period. Days before it are not paid.</param>
+/// <param name="EndedOn">The employee's last day; null if they are still employed. Days after it are not paid.</param>
+/// <param name="EarlierInMonth">
+/// For a second-half run: the contributions the employee's approved first-half payslip of the same month
+/// deducted. The second run takes the rest of the monthly amount (ADR-011). Null if there is none.
+/// </param>
 /// <param name="BasicEarnedEarlierInYear">
 /// For the second December run only (FR-7): the basic pay, less absences, on the employee's approved payslips of
 /// the same year. The 13th-month pay is a twelfth of that plus this run's basic pay. Must be null in other runs.
@@ -29,4 +35,17 @@ public sealed record PayInput(
     WorkCalendar Calendar,
     IReadOnlyList<WorkDay> Days,
     StatutoryRates Rates,
-    decimal? BasicEarnedEarlierInYear = null);
+    decimal? BasicEarnedEarlierInYear = null,
+    DateOnly? HiredOn = null,
+    DateOnly? EndedOn = null,
+    MonthContributions? EarlierInMonth = null);
+
+/// <summary>The contributions one payslip deducted (employee shares) and listed (employer shares).</summary>
+public sealed record MonthContributions(
+    decimal SssEmployee,
+    decimal SssEmployer,
+    decimal SssEc,
+    decimal PhilHealthEmployee,
+    decimal PhilHealthEmployer,
+    decimal PagIbigEmployee,
+    decimal PagIbigEmployer);

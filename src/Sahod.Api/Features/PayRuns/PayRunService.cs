@@ -70,30 +70,82 @@ public sealed class PayRunService(SahodDbContext db, TimeProvider time)
             .ToLookup(t => t.EmployeeId, t => t.ToWorkDay());
 
         var earlier = await BasicEarnedEarlierInYearAsync(period, ct);
+        var earlierInMonth = await ContributionsEarlierInMonthAsync(period, ct);
         var toPay = new List<(Employee, PayInput)>();
         var exclusions = new List<Exclusion>();
         foreach (var employee in employees)
         {
             var salary = employee.SalaryOn(period.Start);
-            var reason =
-                employee.HiredOn > period.Start ? $"Hired on {employee.HiredOn:yyyy-MM-dd}, during the period." :
-                employee.EndedOn < period.End ? $"Left on {employee.EndedOn:yyyy-MM-dd}, during the period." :
-                salary is null ? "No salary in effect on the period's first day." :
-                null;
-            if (reason is not null)
+            if (salary is null)
             {
-                // v1 pays only full periods (requirements §8): the officer pays these outside the run.
-                exclusions.Add(new Exclusion(employee.Id, employee.EmployeeNo, reason + " Pay this period outside the run."));
+                exclusions.Add(new Exclusion(employee.Id, employee.EmployeeNo, "No salary in effect on the period's first day. Pay this period outside the run."));
                 continue;
             }
 
-            var contributionBase = employee.SalaryOn(period.MonthStart)?.MonthlyBasic ?? salary!.MonthlyBasic;
+            // Joiners and leavers are paid for the working days they were employed (ADR-011).
+            DateOnly? hiredOn = employee.HiredOn > period.Start ? employee.HiredOn : null;
+            DateOnly? endedOn = employee.EndedOn < period.End ? employee.EndedOn : null;
             var calendar = new WorkCalendar(employee.RestDays, holidays);
-            toPay.Add((employee, new PayInput(period, salary!.MonthlyBasic, contributionBase, calendar, [.. days[employee.Id].OrderBy(d => d.Date)], rates,
-                earlier?.GetValueOrDefault(employee.Id, 0m))));
+            toPay.Add((employee, new PayInput(period, salary.MonthlyBasic, ContributionBase(employee, period), calendar,
+                [.. days[employee.Id].OrderBy(d => d.Date)], rates,
+                earlier?.GetValueOrDefault(employee.Id, 0m), hiredOn, endedOn, earlierInMonth?.GetValueOrDefault(employee.Id))));
         }
 
         return new Inputs(toPay, exclusions, rateTableIds, Fingerprint(toPay, exclusions, rateTableIds, holidays));
+    }
+
+    /// <summary>
+    /// The monthly salary that contributions are computed on (ADR-006): the salary on the month's first day. In a
+    /// month the employee only partly works, it is the basic pay they earn in it, which is what SSS and
+    /// PhilHealth base contributions on (ADR-011). The tables' floors still apply to it.
+    /// </summary>
+    private static decimal ContributionBase(Employee employee, PayPeriod period)
+    {
+        var first = PayPeriod.StartingOn(period.MonthStart);
+        var second = PayPeriod.StartingOn(first.End.AddDays(1));
+        var wholeMonth = employee.HiredOn <= first.Start && (employee.EndedOn is null || employee.EndedOn >= second.End);
+        if (wholeMonth)
+        {
+            return employee.SalaryOn(first.Start)!.MonthlyBasic;
+        }
+
+        var until = employee.EndedOn ?? second.End;
+        var earned = 0m;
+        foreach (var half in new[] { first, second })
+        {
+            if (employee.SalaryOn(half.Start) is { } salary)
+            {
+                earned += PayCalculator.BasicFor(half, salary.MonthlyBasic, employee.RestDays, employee.HiredOn, until).Amount;
+            }
+        }
+
+        return earned;
+    }
+
+    /// <summary>
+    /// For a second-half run: what each employee's payslip in the month's approved first-half run deducted, so
+    /// this run takes the rest of the month (ADR-011). Null for a first-half run or when that run isn't approved.
+    /// </summary>
+    private async Task<Dictionary<Guid, MonthContributions>?> ContributionsEarlierInMonthAsync(PayPeriod period, CancellationToken ct)
+    {
+        if (!period.IsSecondHalf)
+        {
+            return null;
+        }
+
+        var lines = await (
+                from line in db.PayslipLines.AsNoTracking()
+                join slip in db.Payslips.AsNoTracking() on line.PayslipId equals slip.Id
+                join run in db.PayRuns.AsNoTracking() on slip.PayRunId equals run.Id
+                where run.PeriodStart == period.MonthStart && run.Status == PayRunStatus.Approved
+                select new { slip.EmployeeId, line.Code, line.Amount })
+            .ToListAsync(ct);
+
+        return lines.GroupBy(l => l.EmployeeId).ToDictionary(g => g.Key, g =>
+        {
+            decimal Of(string code) => g.Where(l => l.Code == code).Sum(l => l.Amount);
+            return new MonthContributions(Of("SSS_EE"), Of("SSS_ER"), Of("SSS_EC"), Of("PHIC_EE"), Of("PHIC_ER"), Of("HDMF_EE"), Of("HDMF_ER"));
+        });
     }
 
     /// <summary>
@@ -147,6 +199,9 @@ public sealed class PayRunService(SahodDbContext db, TimeProvider time)
                 p.Input.ContributionBase,
                 p.Input.Days,
                 p.Input.BasicEarnedEarlierInYear,
+                p.Input.HiredOn,
+                p.Input.EndedOn,
+                p.Input.EarlierInMonth,
             }),
         };
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(canonical, Json))));

@@ -18,6 +18,8 @@ public sealed class WorkCalendar
         _holidays = holidays;
     }
 
+    public IReadOnlySet<DayOfWeek> RestDays => _restDays;
+
     /// <summary>Saturday and Sunday, the default rest days.</summary>
     public static IReadOnlySet<DayOfWeek> Weekend { get; } = new HashSet<DayOfWeek> { DayOfWeek.Saturday, DayOfWeek.Sunday };
 

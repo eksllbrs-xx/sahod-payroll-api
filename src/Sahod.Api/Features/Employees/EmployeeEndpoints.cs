@@ -113,10 +113,26 @@ public static class EmployeeEndpoints
             return TypedResults.NotFound();
         }
 
+        var oldEnd = employee.EndedOn;
         employee.Update(request.FullName, request.Email, RestDaysOf(request.RestDays)!, request.EndedOn);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (oldEnd != request.EndedOn)
+        {
+            // Setting, moving or clearing an end date changes who is paid from the day after the earlier date (ADR-011).
+            var earlier = (oldEnd, request.EndedOn) switch
+            {
+                ({ } a, { } b) => a < b ? a : b,
+                ({ } a, null) => a,
+                (null, { } b) => b,
+                _ => throw new InvalidOperationException(),
+            };
+            await PeriodLocks.EnsureNothingApprovedFromAsync(db, earlier.AddDays(1), ct); // 409
+        }
+
         db.Record("Employee", employee.Id, "EmployeeUpdated", principal.GetUserId(), time.GetUtcNow().UtcDateTime,
             new { employee.FullName, RestDays = employee.RestDays.Order().Select(d => d.ToString()), employee.EndedOn });
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return TypedResults.Ok(EmployeeResponse.From(employee));
     }
 

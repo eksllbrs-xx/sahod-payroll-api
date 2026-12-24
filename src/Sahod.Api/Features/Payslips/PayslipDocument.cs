@@ -84,10 +84,10 @@ public static class PayslipDocument
         });
     }
 
-    /// <summary>"2 h × 187.50" for hours, "3 d × 1,200.00" for absences; empty when there is no rate.</summary>
+    /// <summary>"2 h × 187.50" for hours, "3 d × 1,200.00" for absences and part-period basic pay; empty when there is no rate.</summary>
     private static string Detail(PayslipLineResponse line) =>
         line is { Quantity: { } q, Rate: { } r }
-            ? string.Create(Invariant, $"{q:0.##} {(line.Code == "ABSENCE" ? "d" : "h")} x {r:N2}")
+            ? string.Create(Invariant, $"{q:0.##} {(line.Code is "ABSENCE" or "BASIC" ? "d" : "h")} x {r:N2}")
             : string.Empty;
 
     private static string Money(decimal amount) => amount.ToString("N2", Invariant);
