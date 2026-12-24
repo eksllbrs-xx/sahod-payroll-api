@@ -39,7 +39,7 @@ stateDiagram-v2
 - **Approved**: final. Payslips, their lines and the rate versions they used never change. Timesheets and salaries dated inside the period are locked too. A mistake found later is corrected with an adjustment line in a later run (v1: entered as a timesheet or one-off adjustment in the next period).
 - Approving and recomputing take a lock on the pay-run row first, so two simultaneous actions on one run queue up: one succeeds, the other sees the new state and gets `409` (ADR-005).
 - A run stores a fingerprint of its inputs. Approval recomputes the fingerprint and refuses (`409`) if a timesheet, salary, holiday or rate changed since the payslips were computed: the approver always approves what they saw (ADR-009).
-- Employees who join or leave during the period are not paid by the run; they are listed in its `exclusions` with the reason, for the officer to pay outside it (v1 pays full periods only).
+- Employees who join or leave during the period are paid basic pay for the working days they were employed, and the month's contributions are settled in their last run of the month (ADR-011). Only an employee with no salary on the period's first day is left out, listed in the run's `exclusions` for the officer to pay outside it.
 
 ## 3. Data model
 

@@ -202,7 +202,7 @@ The full table with status codes is in [architecture §5](docs/architecture.md#5
 dotnet test     # needs Docker: the integration tests start their own MySQL with Testcontainers
 ```
 
-**193 tests: 118 unit and 75 integration**, all passing in repeated local runs and in a clean Release build. CI runs them on every push and pull request, then starts the Docker Compose stack.
+**202 tests: 124 unit and 78 integration**, all passing in repeated local runs and in a clean Release build. CI runs them on every push and pull request, then starts the Docker Compose stack.
 
 - **Unit tests (the pay rules):** hand-worked payslips for every day type, each contribution bracket edge, tax brackets, rounding, and 13th-month pay above and below the ₱90,000 exemption.
 - **Integration tests (the real API on real MySQL):** roles and access, the CSV import, the whole pay run workflow, closed periods, the reports and the PDF. They also bypass the API with raw SQL to prove that the CHECK constraints and **triggers** refuse changes to an approved run.
@@ -224,12 +224,13 @@ Ten short ADRs in [docs/decisions.md](docs/decisions.md), among them:
 - **ADR-005:** row locks on the pay run.
 - **ADR-009:** an inputs fingerprint and closed periods under a shared lock.
 - **ADR-010:** 13th-month pay and reports only from finished data.
+- **ADR-011:** joiners and leavers paid for the working days they were employed, and a month's contributions that add up.
 
 ## Limitations and future work
 
 Out of scope for v1 (full list in [requirements §8](docs/requirements.md#8-out-of-scope-v1)):
 - Daily-paid employees.
-- Prorating for mid-period joiners, leavers or salary changes. These are listed as exclusions instead.
+- Prorating for a salary change in the middle of a period.
 - Lateness and undertime.
 - Year-end tax annualization and BIR forms.
 - Loans and leave.

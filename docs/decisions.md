@@ -89,4 +89,17 @@ Short records of the decisions that shape Sahod, why they were made and what the
 - Employees see their own payslips only once the run is approved. Asking for someone else's payslip, or a draft, gets `404`, not `403`, so ids can't be probed.
 - CSV cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading `'`, so a name like `=HYPERLINK(…)` stays text when the register is opened in a spreadsheet.
 
-**Consequences.** An employee left out of the second December run (a mid-December joiner or leaver) gets no 13th-month line, and the officer pays it outside the run; it is listed in the run's exclusions like any other. A run prepared after the second December run has been approved, for an earlier period of the same year, is not included in that year's 13th-month pay. Payroll is normally run in order, so v1 accepts this.
+**Consequences.** An employee who leaves in the first half of December gets no 13th-month line, since only the second December run computes it; the officer pays it outside the run. (Until ADR-011, mid-period joiners and leavers were left out of runs entirely.) A run prepared after the second December run has been approved, for an earlier period of the same year, is not included in that year's 13th-month pay. Payroll is normally run in order, so v1 accepts this.
+
+## ADR-011: Pay joiners and leavers for the days they were employed, and settle a month's contributions in its last run
+
+**Context.** v1 left anyone who joined or left during a period out of the run, for the officer to pay by hand. That is the most common case a real payroll has to handle, and the hand calculation is where mistakes happen. Two things need deciding: how much basic pay a part period earns, and how a month's contributions are split when the employee is not in both of its runs.
+
+**Decision.**
+- Basic pay for a part period is half the monthly salary times the share of the period's working days (days that are not the employee's rest days) they were employed: 6 of 11 working days earns 6/11 of the half. A share of the half, not the daily rate times the days, means a part period never pays more than a whole one, and a period whose missed days are all rest days is paid in full. The payslip line says how many days and why ("Basic pay for 6 of 11 working days (joined 2026-06-08)").
+- Contributions are computed once for the month, on what the employee earns in it: their salary for a whole month, or the basic pay of the days they were employed for a part month. SSS and PhilHealth base contributions on actual earnings, and the tables' floors still apply.
+- The month's last run that pays the employee takes the rest of the monthly amount. A leaver in the first half pays the whole month there; a joiner in the second half pays the whole month there; otherwise the second run takes the monthly amount less what the approved first-half payslip actually deducted, so the two always add up even when the base changed between runs (for example, an end date set after the first run was approved).
+- Setting, moving or clearing an end date is refused (`409`) if it would change an approved period, using the same shared lock as timesheets and salaries (ADR-009). A timesheet day outside the employment is refused by the calculator as well as by the timesheet endpoint.
+
+**Consequences.** Excluded employees are now only those with no salary on the period's first day. If the second-half run is prepared before the first-half run is approved, it assumes the first run took half; recomputing after the approval corrects it, and the inputs fingerprint (ADR-009) makes approval of a stale computation fail. A salary change in the middle of a period is still not prorated (requirements §8).
+
