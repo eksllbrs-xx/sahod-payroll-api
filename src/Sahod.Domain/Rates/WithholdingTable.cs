@@ -3,7 +3,7 @@ namespace Sahod.Domain.Rates;
 /// <summary>One row of the BIR table: on taxable pay of at least <see cref="Over"/>, tax is <see cref="BaseTax"/> plus <see cref="Rate"/> of the excess.</summary>
 public readonly record struct TaxBracket(decimal Over, decimal BaseTax, decimal Rate);
 
-/// <summary>The BIR withholding tax table on compensation for one pay frequency (here: semi-monthly).</summary>
+/// <summary>A BIR tax table on compensation: the semi-monthly withholding table, or the annual graduated table.</summary>
 public sealed record WithholdingTable
 {
     public WithholdingTable(DateOnly effectiveFrom, IReadOnlyList<TaxBracket> brackets)

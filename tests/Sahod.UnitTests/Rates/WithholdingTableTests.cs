@@ -36,4 +36,13 @@ public class WithholdingTableTests
         var error = Assert.Throws<PayrollRuleException>(() => new WithholdingTable(new DateOnly(2026, 1, 1), brackets));
         Assert.Contains("bracket 4", error.Message, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(250_000, 0)]
+    [InlineData(400_000, 22_500)]
+    [InlineData(600_000, 62_500)]
+    [InlineData(2_000_000, 402_500)]
+    [InlineData(9_000_000, 2_552_500)]
+    public void The_annual_table_follows_the_train_law(decimal taxable, decimal tax) =>
+        Assert.Equal(tax, PublishedRates.Annual2023.TaxOn(taxable));
 }

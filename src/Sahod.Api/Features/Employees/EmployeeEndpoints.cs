@@ -118,7 +118,8 @@ public static class EmployeeEndpoints
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (oldEnd != request.EndedOn)
         {
-            // Setting, moving or clearing an end date changes who is paid from the day after the earlier date (ADR-011).
+            // Setting, moving or clearing an end date changes the pay of the period that holds the earlier date: from
+            // the day after it, and that period's run settles the month's contributions and the year's tax (ADR-011, ADR-012).
             var earlier = (oldEnd, request.EndedOn) switch
             {
                 ({ } a, { } b) => a < b ? a : b,
@@ -126,7 +127,7 @@ public static class EmployeeEndpoints
                 (null, { } b) => b,
                 _ => throw new InvalidOperationException(),
             };
-            await PeriodLocks.EnsureNothingApprovedFromAsync(db, earlier.AddDays(1), ct); // 409
+            await PeriodLocks.EnsureNothingApprovedFromAsync(db, earlier, ct); // 409
         }
 
         db.Record("Employee", employee.Id, "EmployeeUpdated", principal.GetUserId(), time.GetUtcNow().UtcDateTime,

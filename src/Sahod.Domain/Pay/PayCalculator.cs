@@ -72,10 +72,22 @@ public static class PayCalculator
         var exempt = ThirteenthMonth(input, lines);
         Contributions(input, lines);
         var taxable = Math.Max(0, Total(lines, LineKind.Earning) - exempt - Total(lines, LineKind.Deduction));
-        var tax = input.Rates.Withholding.TaxOn(taxable);
-        if (tax > 0)
+        if (input.EarlierInYear is { } year)
         {
-            lines.Add(new PayslipLine("TAX", "Withholding tax", LineKind.Deduction, tax, Quantity: taxable));
+            YearEndAdjustment(input, year, taxable, lines);
+        }
+        else
+        {
+            if (input.Period.Start.Month == 12 && input.Period.IsSecondHalf)
+            {
+                throw new PayrollRuleException("The second December run needs the year's earlier payslips, for the year-end tax adjustment.");
+            }
+
+            var tax = input.Rates.Withholding.TaxOn(taxable);
+            if (tax > 0)
+            {
+                lines.Add(new PayslipLine("TAX", "Withholding tax", LineKind.Deduction, tax, Quantity: taxable));
+            }
         }
 
         var payslip = new ComputedPayslip(lines, taxable);
@@ -176,6 +188,33 @@ public static class PayCalculator
             AddHours(lines, $"NIGHT_{code}", $"Night differential on {label} (10% of {Percent(dayRate)})", night,
                 hourly * dayRate * PremiumRates.NightDifferential);
         }
+    }
+
+    /// <summary>
+    /// The year-end adjustment (ADR-012): the year's tax on all of the year's taxable pay with this employer, from
+    /// the annual table, less what earlier runs withheld. A positive difference is withheld; a negative one is
+    /// refunded as a negative TAX line, which also lowers the month's tax remittance, as the BIR allows.
+    /// </summary>
+    private static void YearEndAdjustment(PayInput input, YearToDate earlier, decimal taxable, List<PayslipLine> lines)
+    {
+        if (earlier.TaxablePay < 0 || earlier.TaxWithheld < 0)
+        {
+            throw new PayrollRuleException("The year's earlier taxable pay and tax withheld can't be negative.");
+        }
+
+        var year = input.Period.Start.Year;
+        var yearTaxable = earlier.TaxablePay + taxable;
+        var yearTax = input.Rates.AnnualIncomeTax.TaxOn(yearTaxable);
+        var difference = yearTax - earlier.TaxWithheld;
+        if (difference == 0)
+        {
+            return;
+        }
+
+        var description = difference > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"Withholding tax (year-end: {yearTax:N2} due for {year} less {earlier.TaxWithheld:N2} withheld)")
+            : string.Create(CultureInfo.InvariantCulture, $"Tax refund (year-end: {yearTax:N2} due for {year}, {earlier.TaxWithheld:N2} withheld)");
+        lines.Add(new PayslipLine("TAX", description, LineKind.Deduction, difference, Quantity: yearTaxable));
     }
 
     /// <summary>Adds the 13th-month line in the second December run; returns its tax-free part.</summary>

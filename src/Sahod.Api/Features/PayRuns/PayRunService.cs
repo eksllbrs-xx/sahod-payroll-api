@@ -71,6 +71,9 @@ public sealed class PayRunService(SahodDbContext db, TimeProvider time)
 
         var earlier = await BasicEarnedEarlierInYearAsync(period, ct);
         var earlierInMonth = await ContributionsEarlierInMonthAsync(period, ct);
+        var lastRunOfYear = period.Start.Month == 12 && period.IsSecondHalf;
+        bool LastRunOfEmployment(Employee e) => lastRunOfYear || (e.EndedOn is { } end && end >= period.Start && end <= period.End);
+        var earlierInYear = employees.Any(LastRunOfEmployment) ? await YearToDateAsync(period, ct) : null;
         var toPay = new List<(Employee, PayInput)>();
         var exclusions = new List<Exclusion>();
         foreach (var employee in employees)
@@ -88,7 +91,8 @@ public sealed class PayRunService(SahodDbContext db, TimeProvider time)
             var calendar = new WorkCalendar(employee.RestDays, holidays);
             toPay.Add((employee, new PayInput(period, salary.MonthlyBasic, ContributionBase(employee, period), calendar,
                 [.. days[employee.Id].OrderBy(d => d.Date)], rates,
-                earlier?.GetValueOrDefault(employee.Id, 0m), hiredOn, endedOn, earlierInMonth?.GetValueOrDefault(employee.Id))));
+                earlier?.GetValueOrDefault(employee.Id, 0m), hiredOn, endedOn, earlierInMonth?.GetValueOrDefault(employee.Id),
+                LastRunOfEmployment(employee) ? earlierInYear!.GetValueOrDefault(employee.Id, new YearToDate(0, 0)) : null)));
         }
 
         return new Inputs(toPay, exclusions, rateTableIds, Fingerprint(toPay, exclusions, rateTableIds, holidays));
@@ -120,6 +124,39 @@ public sealed class PayRunService(SahodDbContext db, TimeProvider time)
         }
 
         return earned;
+    }
+
+    /// <summary>
+    /// For the year-end tax adjustment (ADR-012): each employee's taxable pay and tax withheld in the year's
+    /// approved runs before this one. Refused (<c>409</c>) while an earlier run of the year is still a draft,
+    /// since its payslips would be left out of the year's tax.
+    /// </summary>
+    private async Task<Dictionary<Guid, YearToDate>> YearToDateAsync(PayPeriod period, CancellationToken ct)
+    {
+        var yearStart = new DateOnly(period.Start.Year, 1, 1);
+        var drafts = await db.PayRuns.AsNoTracking()
+            .Where(r => r.PeriodStart >= yearStart && r.PeriodStart < period.Start && r.Status == PayRunStatus.Draft)
+            .Select(r => r.PeriodStart).OrderBy(d => d).ToListAsync(ct);
+        if (drafts.Count > 0)
+        {
+            throw new PayRunStateException(
+                $"The run for {PayPeriod.StartingOn(drafts[0])} is still a draft. Approve or discard the year's earlier runs before the year-end tax adjustment.");
+        }
+
+        var slips = await (
+                from slip in db.Payslips.AsNoTracking()
+                join run in db.PayRuns.AsNoTracking() on slip.PayRunId equals run.Id
+                where run.Status == PayRunStatus.Approved && run.PeriodStart >= yearStart && run.PeriodStart < period.Start
+                select new { slip.Id, slip.EmployeeId, slip.TaxablePay })
+            .ToListAsync(ct);
+        var ids = slips.Select(s => s.Id).ToList();
+        var tax = await db.PayslipLines.AsNoTracking()
+            .Where(l => l.Code == "TAX" && ids.Contains(l.PayslipId))
+            .GroupBy(l => l.PayslipId).Select(g => new { PayslipId = g.Key, Amount = g.Sum(l => l.Amount) })
+            .ToDictionaryAsync(x => x.PayslipId, x => x.Amount, ct);
+
+        return slips.GroupBy(s => s.EmployeeId).ToDictionary(g => g.Key,
+            g => new YearToDate(g.Sum(s => s.TaxablePay), g.Sum(s => tax.GetValueOrDefault(s.Id))));
     }
 
     /// <summary>
@@ -202,6 +239,7 @@ public sealed class PayRunService(SahodDbContext db, TimeProvider time)
                 p.Input.HiredOn,
                 p.Input.EndedOn,
                 p.Input.EarlierInMonth,
+                p.Input.EarlierInYear,
             }),
         };
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(canonical, Json))));

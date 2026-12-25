@@ -24,6 +24,11 @@ public sealed record WorkDay(DateOnly Date, decimal RegularHours, decimal Overti
 /// For a second-half run: the contributions the employee's approved first-half payslip of the same month
 /// deducted. The second run takes the rest of the monthly amount (ADR-011). Null if there is none.
 /// </param>
+/// <param name="EarlierInYear">
+/// Set only in the employee's last run of the year with this employer (the second December run, or the run in
+/// which they leave): what their approved payslips earlier in the year added up to. The run then withholds the
+/// year's tax less what was withheld already, or refunds the excess (ADR-012).
+/// </param>
 /// <param name="BasicEarnedEarlierInYear">
 /// For the second December run only (FR-7): the basic pay, less absences, on the employee's approved payslips of
 /// the same year. The 13th-month pay is a twelfth of that plus this run's basic pay. Must be null in other runs.
@@ -38,7 +43,11 @@ public sealed record PayInput(
     decimal? BasicEarnedEarlierInYear = null,
     DateOnly? HiredOn = null,
     DateOnly? EndedOn = null,
-    MonthContributions? EarlierInMonth = null);
+    MonthContributions? EarlierInMonth = null,
+    YearToDate? EarlierInYear = null);
+
+/// <summary>Totals of an employee's approved payslips earlier in the year: taxable pay and the tax withheld from it.</summary>
+public sealed record YearToDate(decimal TaxablePay, decimal TaxWithheld);
 
 /// <summary>The contributions one payslip deducted (employee shares) and listed (employer shares).</summary>
 public sealed record MonthContributions(

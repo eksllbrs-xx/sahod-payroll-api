@@ -36,5 +36,16 @@ public static class PublishedRates
         new(333_333m, 91_770.70m, 0.35m),
     ]);
 
-    public static StatutoryRates Current { get; } = new(Sss2025, PhilHealth2024, PagIbig2024, SemiMonthly2023);
+    /// <summary>The graduated income tax table of the TRAIN law (RA 10963), for taxable income from 1 January 2023.</summary>
+    public static WithholdingTable Annual2023 { get; } = new(new DateOnly(2023, 1, 1),
+    [
+        new(0m, 0m, 0m),
+        new(250_000m, 0m, 0.15m),
+        new(400_000m, 22_500m, 0.20m),
+        new(800_000m, 102_500m, 0.25m),
+        new(2_000_000m, 402_500m, 0.30m),
+        new(8_000_000m, 2_202_500m, 0.35m),
+    ]);
+
+    public static StatutoryRates Current { get; } = new(Sss2025, PhilHealth2024, PagIbig2024, SemiMonthly2023, Annual2023);
 }

@@ -218,9 +218,63 @@ public class PayCalculatorTests
 
     private static readonly PayPeriod SecondHalfOfDecember = PayPeriod.StartingOn(new DateOnly(2026, 12, 16));
 
-    private static ComputedPayslip December(decimal earlier) => PayCalculator.Compute(new PayInput(
+    private static ComputedPayslip December(decimal earlier, YearToDate? year = null) => PayCalculator.Compute(new PayInput(
         SecondHalfOfDecember, Salary, Salary, new WorkCalendar(WorkCalendar.Weekend, new Dictionary<DateOnly, HolidayKind>()), [],
-        PublishedRates.Current, earlier));
+        PublishedRates.Current, earlier, EarlierInYear: year ?? new YearToDate(0, 0)));
+
+    // A whole year at 26,100: each of the 23 earlier runs had 11,973.75 taxable pay and withheld 233.51
+    // (15% of the excess over 10,417 on the semi-monthly table).
+    private static readonly YearToDate FullYear = new(23 * 11_973.75m, 23 * 233.51m);
+
+    [Fact]
+    public void The_year_end_adjustment_withholds_the_years_tax_less_what_was_withheld()
+    {
+        // 275,396.25 + 11,973.75 = 287,370.00 taxable for the year: 15% of the excess over 250,000 is 5,605.50.
+        // 5,370.73 was withheld already, so this run withholds 234.77, not the usual 233.51.
+        var tax = December(earlier: 23 * 13_050m, FullYear).Line("TAX")!;
+
+        Assert.Equal(234.77m, tax.Amount);
+        Assert.Equal(287_370m, tax.Quantity);
+        Assert.Equal("Withholding tax (year-end: 5,605.50 due for 2026 less 5,370.73 withheld)", tax.Description);
+    }
+
+    [Fact]
+    public void Tax_withheld_beyond_the_years_tax_is_refunded()
+    {
+        var payslip = December(earlier: 23 * 13_050m, new YearToDate(23 * 11_973.75m, 6_000m));
+
+        var tax = payslip.Line("TAX")!;
+        Assert.Equal(-394.50m, tax.Amount); // 5,605.50 − 6,000
+        Assert.StartsWith("Tax refund", tax.Description);
+        Assert.Equal(payslip.Gross - 1_076.25m + 394.50m, payslip.Net); // contributions 650 + 326.25 + 100
+    }
+
+    [Fact]
+    public void No_tax_line_when_the_year_was_withheld_exactly()
+    {
+        Assert.Null(December(earlier: 23 * 13_050m, new YearToDate(23 * 11_973.75m, 5_605.50m)).Line("TAX"));
+    }
+
+    [Fact]
+    public void A_leaver_with_a_year_under_250000_gets_back_everything_withheld()
+    {
+        // Nine full runs (107,763.75 taxable, 2,101.59 withheld), then leaving 10 June: 8 of 11 working days,
+        // 9,490.91 less the whole month's contributions (2,152.50). The year's tax on 115,102.16 is zero.
+        var payslip = PayCalculator.Compute(new PayInput(FirstHalfOfJune, Salary, Salary, CalendarWith(), [], PublishedRates.Current,
+            EndedOn: June(10), EarlierInYear: new YearToDate(9 * 11_973.75m, 9 * 233.51m)));
+
+        Assert.Equal(-2_101.59m, payslip.Line("TAX")!.Amount);
+        Assert.Equal(9_440.00m, payslip.Net); // 9,490.91 − 2,152.50 + 2,101.59
+    }
+
+    [Fact]
+    public void The_second_December_run_needs_the_years_earlier_payslips()
+    {
+        var error = Assert.Throws<PayrollRuleException>(() => PayCalculator.Compute(new PayInput(
+            SecondHalfOfDecember, Salary, Salary, CalendarWith(), [], PublishedRates.Current, BasicEarnedEarlierInYear: 0m)));
+
+        Assert.Contains("year-end tax adjustment", error.Message);
+    }
 
     [Fact]
     public void The_second_December_run_adds_a_twelfth_of_the_years_basic_pay_tax_free()

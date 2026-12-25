@@ -23,7 +23,7 @@ public static class RateTableStore
                 RateTableKind.Sss => (object?)json.Deserialize<SssTable>(Json),
                 RateTableKind.PhilHealth => json.Deserialize<PhilHealthTable>(Json),
                 RateTableKind.PagIbig => json.Deserialize<PagIbigTable>(Json),
-                RateTableKind.Withholding => json.Deserialize<WithholdingTable>(Json),
+                RateTableKind.Withholding or RateTableKind.AnnualIncomeTax => json.Deserialize<WithholdingTable>(Json),
                 _ => null,
             } ?? throw new PayrollRuleException("The table is empty.");
         }
@@ -40,6 +40,7 @@ public static class RateTableStore
         yield return (RateTableKind.PhilHealth, rates.PhilHealth, rates.PhilHealth.EffectiveFrom);
         yield return (RateTableKind.PagIbig, rates.PagIbig, rates.PagIbig.EffectiveFrom);
         yield return (RateTableKind.Withholding, rates.Withholding, rates.Withholding.EffectiveFrom);
+        yield return (RateTableKind.AnnualIncomeTax, rates.AnnualIncomeTax, rates.AnnualIncomeTax.EffectiveFrom);
     }
 
     /// <summary>For each kind, the latest version in effect on <paramref name="date"/> (ADR-003).</summary>
@@ -55,7 +56,8 @@ public static class RateTableStore
             Table<SssTable>(RateTableKind.Sss),
             Table<PhilHealthTable>(RateTableKind.PhilHealth),
             Table<PagIbigTable>(RateTableKind.PagIbig),
-            Table<WithholdingTable>(RateTableKind.Withholding));
+            Table<WithholdingTable>(RateTableKind.Withholding),
+            Table<WithholdingTable>(RateTableKind.AnnualIncomeTax));
         return (rates, [.. latest.Values.Select(v => v.Id).Order()]);
     }
 }

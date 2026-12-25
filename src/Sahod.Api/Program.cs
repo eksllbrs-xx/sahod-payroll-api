@@ -8,6 +8,7 @@ using Sahod.Api.Features.PayRuns;
 using Sahod.Api.Features.Payslips;
 using Sahod.Api.Features.Reports;
 using Sahod.Api.Features.RateTables;
+using Sahod.Api.Features.TaxSummaries;
 using Sahod.Api.Features.Timesheets;
 using Sahod.Api.Features.Users;
 using Sahod.Api.Infrastructure;
@@ -71,6 +72,7 @@ app.MapRateTableEndpoints();
 app.MapPayRunEndpoints();
 app.MapPayslipEndpoints();
 app.MapReportEndpoints();
+app.MapTaxSummaryEndpoints();
 
 app.Run();
 

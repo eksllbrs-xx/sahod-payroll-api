@@ -29,7 +29,7 @@ public sealed class PayRunTests(MySqlFixture mySql)
 
         Assert.Equal(PayRunStatus.Draft, run.Status);
         Assert.Equal(new DateOnly(2026, 6, 15), run.PeriodEnd);
-        Assert.Equal(4, run.RateTableIds.Count); // SSS, PhilHealth, Pag-IBIG, BIR
+        Assert.Equal(5, run.RateTableIds.Count); // SSS, PhilHealth, Pag-IBIG, BIR semi-monthly and annual
         Assert.Equal(new PayRunTotals(1, 13_050m, 1_309.76m, 11_740.24m, 1_741.25m), run.Totals);
 
         var summary = Assert.Single(await (await api.Officer.GetAsync($"/api/pay-runs/{run.Id}/payslips", Ct)).ReadAsync<List<PayslipSummary>>());

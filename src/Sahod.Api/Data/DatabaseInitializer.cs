@@ -29,10 +29,14 @@ public sealed partial class DatabaseInitializer(
         }
 
         // A new installation starts with the published rates (docs/requirements.md §6).
-        if (!await db.RateTables.AnyAsync(cancellationToken))
+        // Seed each kind of rate table that has no version yet, so a kind added in a later release
+        // (such as the annual income tax table) reaches existing installations too.
+        var seeded = await db.RateTables.Select(r => r.Kind).Distinct().ToListAsync(cancellationToken);
+        var missing = RateTableStore.Published().Where(t => !seeded.Contains(t.Kind)).ToList();
+        if (missing.Count > 0)
         {
             var now = time.GetUtcNow().UtcDateTime;
-            db.RateTables.AddRange(RateTableStore.Published().Select(t =>
+            db.RateTables.AddRange(missing.Select(t =>
                 new RateTableVersion(t.Kind, t.EffectiveFrom, RateTableStore.Serialize(t.Table), createdBy: null, now)));
             await db.SaveChangesAsync(cancellationToken);
         }

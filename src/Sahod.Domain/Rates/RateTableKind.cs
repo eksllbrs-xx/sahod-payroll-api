@@ -6,4 +6,5 @@ public enum RateTableKind
     PhilHealth,
     PagIbig,
     Withholding,
+    AnnualIncomeTax,
 }
