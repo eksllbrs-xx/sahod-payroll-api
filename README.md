@@ -28,8 +28,9 @@ Sahod treats those as engineering problems:
 - Monthly-paid employees on semi-monthly periods (1st–15th, 16th–end of month); daily rate = monthly × 12 ÷ 261
 - Premiums for overtime, rest days, special days and regular holidays (including holidays on rest days), and the night shift differential
 - Unpaid absences, only on working days
-- SSS (with the employer's EC premium), PhilHealth and Pag-IBIG, computed on the salary on the first of the month and split across the month's two runs, so they always add up to the monthly amount ([ADR-006](docs/decisions.md#adr-006-contributions-on-the-monthly-basic-salary-half-in-each-run))
+- SSS (with the employer's EC premium), PhilHealth and Pag-IBIG, computed on the month's salary and split across its two runs, so they always add up to the monthly amount ([ADR-006](docs/decisions.md#adr-006-contributions-on-the-monthly-basic-salary-half-in-each-run))
 - BIR withholding tax from the semi-monthly table (RR 11-2018)
+- **Year-end tax adjustment** in each employee's last run of the year (the second December run, or the run in which they leave): the year's tax from the annual TRAIN table, less what was withheld, is withheld or refunded ([ADR-012](docs/decisions.md#adr-012-year-end-tax-adjustment-in-the-employees-last-run-of-the-year))
 - **13th-month pay** in the second December run: 1/12 of the year's basic pay from approved payslips, tax-free up to ₱90,000 ([ADR-010](docs/decisions.md#adr-010-13th-month-pay-from-approved-payslips-and-reports-only-from-finished-data))
 - `decimal` money, each payslip line rounded once; every line shows quantity × rate, so a payslip explains itself
 
@@ -37,7 +38,7 @@ Sahod treats those as engineering problems:
 - Pay runs: **prepare → recompute → approve**, or discard a draft. One run per period.
 - **Separation of duties**: a payroll officer prepares, an approver approves, and whoever last computed a run can't approve it. A database CHECK constraint enforces this too.
 - Once a run is approved, the timesheets, salaries, holidays and rate tables that fed it are closed (`409`)
-- Employees who join or leave mid-period are listed as exclusions with the reason, not silently paid wrong
+- Employees who join or leave mid-period are paid for the working days they were employed ([ADR-011](docs/decisions.md#adr-011-pay-joiners-and-leavers-for-the-days-they-were-employed-and-settle-a-months-contributions-in-its-last-run))
 - Audit trail of every pay run action and salary change: who, what, when
 
 **People and time**
@@ -49,6 +50,7 @@ Sahod treats those as engineering problems:
 - **PDF payslip** (QuestPDF); payslips from a draft run are marked "DRAFT - NOT APPROVED"
 - **Payroll register** (CSV): one row per employee with every amount, plus totals
 - **Monthly remittance report** (CSV): SSS, PhilHealth and Pag-IBIG shares per employee. It's refused until both runs of the month are approved.
+- **Year-end tax summary** per employee, with the figures of BIR Form 2316 (JSON), and for all employees (CSV), once the year-end adjustment is approved
 - CSV cells are protected against formula injection (`=HYPERLINK(…)` stays text in Excel)
 
 **Security**
@@ -190,7 +192,8 @@ The hourly rate is 26,100 × 12 ÷ 261 ÷ 8 = ₱150. The withholding tax is 15%
 | POST | `/api/pay-runs/{id}/approve` | approver, not the preparer |
 | GET | `/api/pay-runs…`, `/api/pay-runs/{id}/register.csv`, `/api/reports/remittances/{year}/{month}.csv` | payroll staff |
 | GET | `/api/payslips/{id}`, `/api/payslips/{id}.pdf` | payroll staff, or the employee once approved |
-| GET | `/api/me/payslips` | employee |
+| GET | `/api/employees/{id}/tax-summary/{year}`, `/api/reports/annual-tax/{year}.csv` | payroll staff |
+| GET | `/api/me/payslips`, `/api/me/tax-summary/{year}` | employee |
 
 The full table with status codes is in [architecture §5](docs/architecture.md#5-api-outline). Errors are RFC 9457 ProblemDetails.
 
@@ -202,9 +205,9 @@ The full table with status codes is in [architecture §5](docs/architecture.md#5
 dotnet test     # needs Docker: the integration tests start their own MySQL with Testcontainers
 ```
 
-**202 tests: 124 unit and 78 integration**, all passing in repeated local runs and in a clean Release build. CI runs them on every push and pull request, then starts the Docker Compose stack.
+**215 tests: 134 unit and 81 integration**, all passing in repeated local runs and in a clean Release build. CI runs them on every push and pull request, then starts the Docker Compose stack.
 
-- **Unit tests (the pay rules):** hand-worked payslips for every day type, each contribution bracket edge, tax brackets, rounding, and 13th-month pay above and below the ₱90,000 exemption.
+- **Unit tests (the pay rules):** hand-worked payslips for every day type, each contribution bracket edge, tax brackets, rounding, 13th-month pay above and below the ₱90,000 exemption, prorating, and the year-end tax adjustment (withholding, refund, none).
 - **Integration tests (the real API on real MySQL):** roles and access, the CSV import, the whole pay run workflow, closed periods, the reports and the PDF. They also bypass the API with raw SQL to prove that the CHECK constraints and **triggers** refuse changes to an approved run.
 - **Race tests:** simultaneous approvals succeed exactly once. Simultaneous prepares create one run. An approval racing a recompute never freezes a half-replaced run. A timesheet edit racing an approval either lands first or gets `409`, never both. That last test staggers the requests so that each side wins some rounds, and it fails unless both outcomes occur.
 - **Mutation checks:** I removed each safeguard on purpose (separation of duties, the inputs check, the closed-period checks and their `FOR SHARE` lock, the triggers, the formula guard, the remittance check and others). Each time, a test failed.
@@ -225,6 +228,7 @@ Ten short ADRs in [docs/decisions.md](docs/decisions.md), among them:
 - **ADR-009:** an inputs fingerprint and closed periods under a shared lock.
 - **ADR-010:** 13th-month pay and reports only from finished data.
 - **ADR-011:** joiners and leavers paid for the working days they were employed, and a month's contributions that add up.
+- **ADR-012:** the year-end tax adjustment in each employee's last run of the year.
 
 ## Limitations and future work
 
@@ -232,7 +236,7 @@ Out of scope for v1 (full list in [requirements §8](docs/requirements.md#8-out-
 - Daily-paid employees.
 - Prorating for a salary change in the middle of a period.
 - Lateness and undertime.
-- Year-end tax annualization and BIR forms.
+- BIR forms and filing (2316 as a form, 1601-C, alphalist), and income from a previous employer in the year-end adjustment.
 - Loans and leave.
 - Bank payment files.
 - A user interface.
@@ -240,8 +244,8 @@ Out of scope for v1 (full list in [requirements §8](docs/requirements.md#8-out-
 One simplification: the night differential uses the day's first-eight-hours rate even for night overtime, which slightly underpays those hours.
 
 The natural next steps would be:
-- Prorating mid-period changes.
-- Year-end annualization with BIR Form 2316.
+- Prorating a salary change in the middle of a period.
+- Printing BIR Form 2316 from the year-end tax summary.
 - A small web front end for the officer and the approver.
 
 ## License and author

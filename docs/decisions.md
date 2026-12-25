@@ -103,3 +103,17 @@ Short records of the decisions that shape Sahod, why they were made and what the
 
 **Consequences.** Excluded employees are now only those with no salary on the period's first day. If the second-half run is prepared before the first-half run is approved, it assumes the first run took half; recomputing after the approval corrects it, and the inputs fingerprint (ADR-009) makes approval of a stale computation fail. A salary change in the middle of a period is still not prorated (requirements §8).
 
+## ADR-012: Year-end tax adjustment in the employee's last run of the year
+
+**Context.** The semi-monthly withholding table only approximates the year's income tax: its brackets are rounded, pay varies between runs, and the 13th-month pay above ₱90,000 is taxable only once, in December. The BIR requires the employer to compute the year's tax on the year's compensation (the annualization of RR 2-98 and RR 11-2018) and to withhold the difference in the last payroll of the year, or refund what was over-withheld, and to give each employee the year's figures on BIR Form 2316.
+
+**Decision.**
+- The adjustment is made in each employee's last run of the year with this employer: the second December run, or the run whose period holds their end date.
+- That run's tax is the year's tax on all of the year's taxable pay (the approved payslips' taxable pay plus this run's), from the **annual graduated table** of the TRAIN law, less the tax those payslips withheld. The annual table is a rate table like the others (dated, versioned, recorded with each run), so a future change of the law is a new version, not new code.
+- A positive difference is a normal `TAX` line. A negative one is a `TAX` line with a negative amount, described as a refund: it raises net pay, and it lowers that month's total of tax withheld, which is how the employer recovers it from its remittance. No line when the two are equal.
+- The year's earlier payslips are read from approved runs only. The adjustment is refused (`409`) while an earlier run of the year is a draft, as the 13th-month pay is (ADR-010). They are part of the inputs fingerprint (ADR-009).
+- The year-end tax summary (the figures of Form 2316: gross compensation, the non-taxable 13th-month pay, mandatory contributions, taxable compensation, tax due and tax withheld) is built from approved payslips, for an employee once the payslip with their adjustment is approved (`409` until then), and as a CSV of all employees once the second December run is approved.
+- An end date can't be set on or before the last day of an approved period, nor moved or cleared from one (`409`), since that period's run would have needed the adjustment and the rest of the month's contributions (ADR-011).
+
+**Consequences.** Only compensation from this employer is counted: income from a previous employer in the same year (their Form 2316) is out of scope, and so is the minimum wage earner's exemption. If the adjustment asks for more tax than the run's pay can cover, the payslip is left out of the run with the reason, for the officer to settle outside it. As with the 13th-month pay, a run prepared for an earlier period after the adjustment is approved is not included in it; payroll is normally run in order.
+

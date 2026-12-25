@@ -90,7 +90,7 @@ flowchart TB
     R & T --> P[Basic pay ÷ 2, absences,<br/>premiums by day type, night differential]
     P --> G[Gross pay]
     M[Salary in effect on the month's first day] --> K[SSS, PhilHealth, Pag-IBIG<br/>on monthly basic, half per run]
-    G & K --> W[Taxable = gross − exempt 13th month − employee shares<br/>BIR semi-monthly table]
+    G & K --> W[Taxable = gross − exempt 13th month − employee shares<br/>BIR semi-monthly table, or in the last run of the year:<br/>annual table on the year's taxable pay − tax withheld]
     W --> N[Net = gross − employee shares − tax]
 ```
 
@@ -118,6 +118,8 @@ Every box produces payslip lines; the totals are sums of already-rounded lines (
 | GET | `/api/pay-runs`, `/api/pay-runs/{id}`, `/api/pay-runs/{id}/payslips` | payroll staff |
 | GET | `/api/pay-runs/{id}/register.csv` | payroll staff; one row per payslip and a totals row |
 | GET | `/api/reports/remittances/{year}/{month}.csv` | payroll staff; `409` until both runs of the month are approved |
+| GET | `/api/employees/{id}/tax-summary/{year}`; `/api/me/tax-summary/{year}` | payroll staff; the employee for their own. `404` without approved payslips that year, `409` until the year-end adjustment is approved |
+| GET | `/api/reports/annual-tax/{year}.csv` | payroll staff; `409` until the year's second December run is approved |
 | GET | `/api/payslips/{id}`, `/api/payslips/{id}.pdf` | payroll staff, or the employee it belongs to once the run is approved (anyone else: `404`) |
 | GET | `/api/me/payslips` | employee: their approved payslips |
 | GET | `/api/rate-tables` | admin and payroll staff |
